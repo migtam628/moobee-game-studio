@@ -37,6 +37,14 @@ def collect(metadata: Path, destination: Path):
         result.append({"name":name,"version":version,"source":package.get("source"),"license":package.get("license"),"license_file":declared,"repository":package.get("repository"),"homepage":package.get("homepage"),"notice_files":files,"needs_manual_review":not files or "MPL-" in (package.get("license") or "") or "Unicode-" in (package.get("license") or "")})
     (destination / "inventory.json").write_text(json.dumps(result, indent=2, ensure_ascii=False)+"\n", encoding="utf-8")
     review = [x for x in result if x["needs_manual_review"]]
+    for item in review:
+        reasons = []
+        if not item["notice_files"]: reasons.append("missing-notice")
+        if "MPL-" in (item["license"] or ""): reasons.append("MPL-file-level")
+        if "Unicode-" in (item["license"] or ""): reasons.append("Unicode-notice")
+        item["review_reasons"] = reasons
+        print("NOTICE_REVIEW", item["name"], item["version"], item["license"], ",".join(reasons), item["repository"] or "no-upstream")
+    (destination / "inventory.json").write_text(json.dumps(result, indent=2, ensure_ascii=False)+"\n", encoding="utf-8")
     (destination / "manual-review.json").write_text(json.dumps(review, indent=2, ensure_ascii=False)+"\n", encoding="utf-8")
     print("NOTICE_INVENTORY",len(result),"PACKAGES_WITH_FILES",sum(bool(x["notice_files"]) for x in result),"MANUAL_REVIEW",sum(x["needs_manual_review"] for x in result))
 
