@@ -12,7 +12,7 @@ class NativeJobs {
 public:
  NativeJobs(const std::string& directory,const std::string& server):root(directory),origin(server){}
  bool load();bool add(const std::string& id);bool change(const std::string& id,JobState state,uint64_t bytes);
- bool retry(const std::string& id);const std::vector<NativeJob>& list()const{return jobs;}
+ bool retry(const std::string& id,bool resetAttempts=false);const std::vector<NativeJob>& list()const{return jobs;}
  std::string next()const;
 };
 }

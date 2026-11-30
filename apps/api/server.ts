@@ -7,7 +7,7 @@ import {decodeArtwork} from "../../services/pkg-inspector/artwork.ts";
 import {embeddedIcon} from "../../services/pkg-inspector/entries.ts";
 import {validUuid,requestInstall,listInstalls,updateInstall} from "./installation.ts";
 import {validAck} from "./ack.ts";
-import {getProgress,recordChunk,listProgress,setPaused,acknowledge} from "./native-progress.ts";
+import {getProgress,recordChunk,listProgress,setPaused,acknowledge,seenCommand} from "./native-progress.ts";
 import {startResponse,finishResponse,recentResponses} from "./transfer-history.ts";
 import {byteRange} from "./range.ts";
 import {manifest,openPackage,validHash} from "./catalog.ts";
@@ -24,6 +24,7 @@ await db.query(await readFile(new URL("../../infrastructure/migrations/003.sql",
 await db.query(await readFile(new URL("../../infrastructure/migrations/004.sql",import.meta.url),"utf8"));
 await db.query(await readFile(new URL("../../infrastructure/migrations/005.sql",import.meta.url),"utf8"));
 await db.query(await readFile(new URL("../../infrastructure/migrations/006.sql",import.meta.url),"utf8"));
+await db.query(await readFile(new URL("../../infrastructure/migrations/007.sql",import.meta.url),"utf8"));
 function send(res:ServerResponse,status:number,data:unknown){res.writeHead(status,{"content-type":"application/json","cache-control":"no-store","x-content-type-options":"nosniff"});res.end(JSON.stringify(data));}
 async function body(req:IncomingMessage){let size=0;const parts:Buffer[]=[];for await(const b of req){size+=b.length;if(size>4096)throw Error("body too large");parts.push(b);}const data=JSON.parse(Buffer.concat(parts).toString());if(!data||typeof data!=="object"||Array.isArray(data))throw new SyntaxError("invalid object");return data;}
 const server=createServer(async(req,res)=>{
@@ -40,14 +41,21 @@ try{
   const q=await db.query("WITH consumed AS (DELETE FROM pairing_codes WHERE digest=$1 AND expires_at>now() RETURNING digest) INSERT INTO devices(id,name,token_hash) SELECT $2,$3,$4 FROM consumed RETURNING id",[digest(code),id,name.trim(),digest(secret)]);
   return q.rowCount?send(res,201,{id,token:secret}):send(res,403,{error:"invalid or expired code"});
  }
+ const nativeControl=path.match(/^\/api\/v1\/native-transfer\/([a-f0-9-]{36})\/control$/);
  const nativeAck=path.match(/^\/api\/v1\/native-transfer\/([a-f0-9-]{36})\/ack$/);
  const nativeTransfer=path.match(/^\/api\/v1\/native-transfer\/([a-f0-9-]{36})\/(manifest|chunk\/([0-9]{1,16})\/([a-f0-9]{64}))$/);
  const artwork=path.match(/^\/api\/v1\/packages\/([a-f0-9-]{36})\/artwork(?:\/(rgba))?$/);
  const download=path.match(/^\/api\/v1\/packages\/([a-f0-9-]{36})\/download$/);
- if((method==="GET"&&(path==="/api/v1/catalog"||path==="/api/v1/catalog/native"||path==="/api/v1/catalog/native/v2"))||((method==="GET"||method==="HEAD")&&download)||(method==="GET"&&(artwork||nativeTransfer))||(method==="POST"&&nativeAck)){
+ if((method==="GET"&&(path==="/api/v1/catalog"||path==="/api/v1/catalog/native"||path==="/api/v1/catalog/native/v2"))||((method==="GET"||method==="HEAD")&&download)||(method==="GET"&&(artwork||nativeTransfer))||(method==="POST"&&nativeAck)||((method==="GET"||method==="POST")&&nativeControl)){
   const credential=auth.startsWith("Bearer ")?auth.slice(7):"";
   const device=isAdmin?null:(/^[a-f0-9]{64}$/.test(credential)?(await db.query("SELECT id FROM devices WHERE token_hash=$1 AND revoked_at IS NULL",[digest(credential)])).rows[0]:null);
   if(!isAdmin&&!device)return send(res,401,{error:"unauthorized"});
+  if(nativeControl){
+   if(!device||!validUuid(nativeControl[1]))return send(res,403,{error:"active device required"});
+   const p=(await db.query("SELECT sha256 FROM packages WHERE id::text=$1 AND authorized_at IS NOT NULL",[nativeControl[1]])).rows[0];if(!p)return send(res,404,{error:"not found"});
+   if(method==="POST"){const data=await body(req);if(!Number.isSafeInteger(data.revision)||data.revision<0)return send(res,400,{error:"invalid command revision"});return send(res,await seenCommand(db,device.id,nativeControl[1],data.revision)?200:409,{scope:"device observed command"});}
+   const c=await getProgress(db,device.id,nativeControl[1],p.sha256);res.writeHead(200,{"content-type":"text/plain","cache-control":"no-store"});res.end("MOOC1\n"+c.command_revision+"\n"+(c.paused?"1":"0")+"\n");return;
+  }
   if(nativeAck){
    if(!device||!validUuid(nativeAck[1]))return send(res,403,{error:"active device required"});
    const p=(await db.query("SELECT sha256,size_bytes FROM packages WHERE id::text=$1 AND authorized_at IS NOT NULL",[nativeAck[1]])).rows[0];if(!p)return send(res,404,{error:"not found"});
