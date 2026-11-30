@@ -1,0 +1,44 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: moobee
+      POSTGRES_DB: moobee
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set password}
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U moobee"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  api:
+    build:
+      context: .
+      target: api
+    environment:
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?set token}
+      DATABASE_URL: postgresql://moobee:${POSTGRES_PASSWORD}@db:5432/moobee
+    depends_on:
+      db:
+        condition: service_healthy
+  gateway:
+    build:
+      context: .
+      target: gateway
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on: [api]
+  inspector:
+    build:
+      context: .
+      target: api
+    profiles: ["inspect"]
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    cpus: 1
+    volumes: ["./library:/library:ro"]
+    entrypoint: ["node","--experimental-strip-types","services/pkg-inspector/cli.ts"]
+volumes:
+  db:

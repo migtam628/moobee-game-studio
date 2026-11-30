@@ -1,0 +1,2 @@
+import {inspect} from "./inspect.ts";import {realpath} from "node:fs/promises";import {resolve,sep} from "node:path";
+const root=await realpath("/library");const input=await realpath(resolve(root,process.argv[2]??""));if(!input.startsWith(root+sep))throw Error("outside library");console.log(JSON.stringify(await inspect(input)));

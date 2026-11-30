@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env
+*.pkg
+*.o
+*.elf
+*.bin
+apps/ps4/host-test
+library/
