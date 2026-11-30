@@ -29,3 +29,9 @@ test "$(curl -s -o /dev/null -w '%{http_code}' "$url")" = 401
 test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Range: bytes=128-' "$url")" = 416
 test "$(curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Range: bytes=0-3' "$url" | xxd -p)" = 7f434e54
 test "$(curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$url" | sha256sum | cut -d' ' -f1)" = "$hash"
+
+# Admin telemetry is private; response counters are not install/job counts.
+test "$(curl -s -o /dev/null -w '%{http_code}' "$base/storage")" = 401
+test "$(curl -s -o /dev/null -w '%{http_code}' "$base/transfers/status")" = 401
+curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$base/storage" | jq -e '(.totalBytes|tonumber)>0 and (.packageCount|tonumber)>=1'
+curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$base/transfers/status" | jq -e '.active==0 and .completedResponses>=2'
