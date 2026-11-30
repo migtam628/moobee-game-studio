@@ -1,4 +1,6 @@
 #include "navigation.hpp"
+#include "labels.hpp"
+#include <string.h>
 #include <orbis/Pad.h>
 #include <orbis/UserService.h>
 #include <stdio.h>
@@ -29,7 +31,8 @@ int main(){
   previous=data.buttons;
   SDL_Event event;while(SDL_PollEvent(&event)){if(event.type==SDL_QUIT)nav.running=false;}
   SDL_SetRenderDrawColor(renderer,16,23,34,255);SDL_RenderClear(renderer);
-  for(int i=0;i<4;++i){SDL_Rect tile{72+i*290,240,260,180};bool active=i==static_cast<int>(nav.page);SDL_SetRenderDrawColor(renderer,active?245:42,active?191:58,active?67:76,255);SDL_RenderFillRect(renderer,&tile);}
+  for(int i=0;i<4;++i){SDL_Rect tile{72+i*290,240,260,180};bool active=i==static_cast<int>(nav.page);SDL_SetRenderDrawColor(renderer,active?245:42,active?191:58,active?67:76,255);SDL_RenderFillRect(renderer,&tile);
+   const char* labels[]={"HOME","LIBRARY","DOWNLOADS","SETTINGS"};const char* label=labels[i];int scale=4,x=tile.x+(tile.w-int(strlen(label))*6*scale)/2,y=tile.y+75;SDL_SetRenderDrawColor(renderer,active?16:225,active?23:230,active?34:240,255);for(size_t k=0;k<strlen(label);++k){auto rows=moobee::glyph(label[k]);for(int row=0;row<7;++row)for(int col=0;col<5;++col)if(rows[row]&(1<<(4-col))){SDL_Rect dot{x+int(k)*6*scale+col*scale,y+row*scale,scale,scale};SDL_RenderFillRect(renderer,&dot);}}}
   SDL_RenderPresent(renderer);
   SDL_Delay(16);
  }
