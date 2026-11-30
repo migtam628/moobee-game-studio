@@ -7,6 +7,7 @@ import {decodeArtwork} from "../../services/pkg-inspector/artwork.ts";
 import {embeddedIcon} from "../../services/pkg-inspector/entries.ts";
 import {validUuid,requestInstall,listInstalls,updateInstall} from "./installation.ts";
 import {validAck} from "./ack.ts";
+import {nativeText} from "./native-text.ts";
 import {getProgress,recordChunk,listProgress,setPaused,acknowledge,seenCommand} from "./native-progress.ts";
 import {startResponse,finishResponse,recentResponses} from "./transfer-history.ts";
 import {byteRange} from "./range.ts";
@@ -46,7 +47,7 @@ try{
  const nativeTransfer=path.match(/^\/api\/v1\/native-transfer\/([a-f0-9-]{36})\/(manifest|chunk\/([0-9]{1,16})\/([a-f0-9]{64}))$/);
  const artwork=path.match(/^\/api\/v1\/packages\/([a-f0-9-]{36})\/artwork(?:\/(rgba))?$/);
  const download=path.match(/^\/api\/v1\/packages\/([a-f0-9-]{36})\/download$/);
- if((method==="GET"&&(path==="/api/v1/catalog"||path==="/api/v1/catalog/native"||path==="/api/v1/catalog/native/v2"))||((method==="GET"||method==="HEAD")&&download)||(method==="GET"&&(artwork||nativeTransfer))||(method==="POST"&&nativeAck)||((method==="GET"||method==="POST")&&nativeControl)){
+ if((method==="GET"&&(path==="/api/v1/catalog"||path==="/api/v1/catalog/native"||path==="/api/v1/catalog/native/v2"||path==="/api/v1/catalog/native/v3"))||((method==="GET"||method==="HEAD")&&download)||(method==="GET"&&(artwork||nativeTransfer))||(method==="POST"&&nativeAck)||((method==="GET"||method==="POST")&&nativeControl)){
   const credential=auth.startsWith("Bearer ")?auth.slice(7):"";
   const device=isAdmin?null:(/^[a-f0-9]{64}$/.test(credential)?(await db.query("SELECT id FROM devices WHERE token_hash=$1 AND revoked_at IS NULL",[digest(credential)])).rows[0]:null);
   if(!isAdmin&&!device)return send(res,401,{error:"unauthorized"});
@@ -91,6 +92,7 @@ try{
     try{res.writeHead(range?206:200,headers);await pipeline(f.createReadStream({start,end,autoClose:false}),res);outcome="completed";finishedTransfers++;}catch(e){failedTransfers++;throw e;}finally{activeTransfers--;await finishResponse(db,event,outcome);}return;
    }finally{await f.close();}
   }
+  if(path==="/api/v1/catalog/native/v3"){const rows=(await db.query("SELECT id,title,size_bytes,metadata FROM packages WHERE authorized_at IS NOT NULL ORDER BY created_at DESC,id LIMIT 500")).rows;const payload="MOOBEE3\n"+rows.map(x=>[x.id,nativeText(x.title,160)||"?",x.size_bytes,nativeText(x.metadata?.CATEGORY,24),nativeText(x.metadata?.APP_VER,24)].join("\t")+"\n").join("");res.writeHead(200,{"content-type":"text/plain; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"});res.end(payload);return;}
   if(path==="/api/v1/catalog/native/v2"){const rows=(await db.query("SELECT id,title,size_bytes,metadata FROM packages WHERE authorized_at IS NOT NULL ORDER BY created_at DESC,id LIMIT 500")).rows;const clean=(v:unknown,max:number)=>String(v??"").replace(/[^ -~]/g,"?").slice(0,max);const payload="MOOBEE2\n"+rows.map(x=>[x.id,clean(x.title,160),x.size_bytes,clean(x.metadata?.CATEGORY,24),clean(x.metadata?.APP_VER,24)].join("\t")+"\n").join("");res.writeHead(200,{"content-type":"text/plain; charset=us-ascii","cache-control":"no-store","x-content-type-options":"nosniff"});res.end(payload);return;}
   if(path==="/api/v1/catalog/native"){const rows=(await db.query("SELECT id,title FROM packages WHERE authorized_at IS NOT NULL ORDER BY created_at DESC,id LIMIT 500")).rows;const payload="MOOBEE1\n"+rows.map(x=>x.id+"\t"+String(x.title).replace(/[^ -~]/g,"?").slice(0,160)+"\n").join("");res.writeHead(200,{"content-type":"text/plain; charset=us-ascii","cache-control":"no-store","x-content-type-options":"nosniff"});res.end(payload);return;}
   return send(res,200,{packages:(await db.query("SELECT id,title,sha256,size_bytes,content_id,metadata,metadata_source FROM packages WHERE authorized_at IS NOT NULL ORDER BY created_at DESC LIMIT 500")).rows});
