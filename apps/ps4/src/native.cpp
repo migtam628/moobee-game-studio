@@ -62,7 +62,7 @@ int main(){
   }
   OrbisPadData data{};if(scePadReadState(handle,&data)<0)break;unsigned pressed=data.buttons&~previous;previous=data.buttons;
   if(pressed&ORBIS_PAD_BUTTON_OPTIONS){nav.running=false;workers.pause();session.cancel();}
-  if(pressed&ORBIS_PAD_BUTTON_L2){workers.pause();if(pending==Pending::Probe||pending==Pending::Artwork||pending==Pending::GridArtwork||pending==Pending::Catalog||pending==Pending::Handoff)session.cancel();}
+  if(pressed&ORBIS_PAD_BUTTON_L2){workers.pause();if(pending==Pending::Probe||pending==Pending::Pair||pending==Pending::Artwork||pending==Pending::GridArtwork||pending==Pending::Catalog||pending==Pending::Handoff)session.cancel();}
   if(pending==Pending::GridArtwork&&pressed)session.cancel();
   if(!session.busy()){
    if(pressed&ORBIS_PAD_BUTTON_L1){confirmId.clear();handoffPath.clear();nav.previous();}
