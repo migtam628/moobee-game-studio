@@ -61,12 +61,12 @@ bool httpsRequest(const std::string& origin,const std::string& path,const std::s
  reply.stage="response-body";char buf[4096];constexpr size_t limit=512*1024;
  for(;;){if(stopped()){sceHttpAbortRequest(c.req);return false;}int n=sceHttpReadData(c.req,buf,sizeof(buf));if(stopped()){sceHttpAbortRequest(c.req);return false;}if(n<0)reply.platformError=n;if(n<0||size_t(n)>sizeof(buf)||reply.body.size()+size_t(n)>limit){reply.body.clear();return false;}if(n==0){reply.stage="complete";return true;}reply.body.append(buf,size_t(n));}
 }
-bool pairDevice(const std::string& origin,const std::string& code,std::string& token){
+bool pairDevice(const std::string& origin,const std::string& code,std::string& token,CancelCheck cancel,void* context){
  token.clear();auto body=pairBody(code);if(body.empty())return false;Reply response;
- if(!httpsRequest(origin,"/api/v1/devices/pair","",body,response)||response.status!=201)return false;
+ if(!httpsRequest(origin,"/api/v1/devices/pair","",body,response,cancel,context)||response.status!=201)return false;
  const std::string key="\"token\":\"";auto i=response.body.find(key);if(i==std::string::npos||response.body.find(key,i+key.size())!=std::string::npos)return false;i+=key.size();
  if(i+64>=response.body.size()||response.body[i+64]!='"')return false;
- auto value=response.body.substr(i,64);if(!hexToken(value))return false;token=value;return true;
+ auto value=response.body.substr(i,64);if((cancel&&cancel(context))||!hexToken(value))return false;token=value;return true;
 }
 bool catalogRequest(const std::string& origin,const std::string& token,Reply& reply){return httpsRequest(origin,"/api/v1/catalog",token,"",reply)&&reply.status==200;}
 }
