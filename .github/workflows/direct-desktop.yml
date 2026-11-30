@@ -24,12 +24,10 @@ jobs:
         shell: bash
         working-directory: apps/desktop/direct
         run: |
-          if ! test -f Cargo.lock; then cargo generate-lockfile; fi
+          test -f Cargo.lock
           cargo metadata --locked --format-version 1 > metadata.json
           python -c 'import json; p=json.load(open("metadata.json",encoding="utf-8"))["packages"]; print("PACKAGES",len(p)); assert not any(x["name"]=="chrono" for x in p)'
-          echo LOCK_BEGIN
-          cat Cargo.lock
-          echo LOCK_END
+          git diff --exit-code -- Cargo.lock
       - uses: actions/upload-artifact@v4
         with:
           name: direct-lock-${{ matrix.os }}
@@ -42,10 +40,21 @@ jobs:
         run: |
           export MOOBEE_TEST_NODE="$(node -p 'process.execPath')"
           cargo test --locked --manifest-path apps/desktop/direct/Cargo.toml
+      - name: Actual Linux WebView IPC smoke
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          root="$(mktemp -d)"
+          chmod 700 "$root"
+          printf '[{"id":"00000000-0000-4000-8000-000000000001","status":"paused","job":{"size":10}}]' > "$root/queue.json"
+          printf abc > "$root/00000000-0000-4000-8000-000000000001.pkg.part"
+          printf 'if(process.argv[2]==="writer-status")console.log("absent");else if(process.argv[2]!=="pause")process.exitCode=1;' > "$root/fixture.mjs"
+          export MOOBEE_QUEUE="$root" MOOBEE_NODE="$(node -p 'process.execPath')" MOOBEE_CLI="$root/fixture.mjs"
+          cargo build --locked --manifest-path apps/desktop/direct/Cargo.toml
+          timeout 45s xvfb-run -a apps/desktop/direct/target/debug/moobee-desktop-direct --smoke-test
   audit:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: cargo generate-lockfile --manifest-path apps/desktop/direct/Cargo.toml
-        if: hashFiles('apps/desktop/direct/Cargo.lock') == ''
       - run: cargo install cargo-audit --locked && cargo audit --file apps/desktop/direct/Cargo.lock --deny warnings
