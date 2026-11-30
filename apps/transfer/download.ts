@@ -3,8 +3,11 @@ import {createReadStream,createWriteStream} from "node:fs";
 import {stat,rename,rm,writeFile,readFile} from "node:fs/promises";
 import {pipeline} from "node:stream/promises";
 import {Readable} from "node:stream";
+import {setTimeout as delay} from "node:timers/promises";
+import {performance} from "node:perf_hooks";
 export type Job={url:string;sha256:string;size:number};
-export async function download(job:Job,token:string,dest:string,signal?:AbortSignal){
+export async function download(job:Job,token:string,dest:string,signal?:AbortSignal,bytesPerSecond=0){
+ if(!Number.isSafeInteger(bytesPerSecond)||bytesPerSecond<0)throw Error("invalid bandwidth limit");
  const url=new URL(job.url);
  if(url.username||url.password||url.hash||!(url.protocol==="https:"||(url.protocol==="http:"&&["localhost","127.0.0.1","[::1]"].includes(url.hostname))))throw Error("HTTPS required outside loopback");
  if(!/^[a-f0-9]{64}$/.test(job.sha256)||!Number.isSafeInteger(job.size)||job.size<=0)throw Error("invalid job");
@@ -24,9 +27,9 @@ export async function download(job:Job,token:string,dest:string,signal?:AbortSig
   else if(response.status===200)offset=0;
   else{await response.body.cancel();throw Error("unexpected status "+response.status);}
   if(response.headers.get("content-length")!==String(job.size-offset)){await response.body.cancel();throw Error("invalid length");}
-  let count=offset;
+  let count=offset;const initial=offset,started=performance.now();
   const stream=Readable.fromWeb(response.body as import("node:stream/web").ReadableStream<Uint8Array>);
-  async function* bounded(input:AsyncIterable<Buffer>){for await(const chunk of input){count+=chunk.length;if(count>job.size)throw Error("oversized response");yield chunk;}}
+  async function* bounded(input:AsyncIterable<Buffer>){for await(const chunk of input){count+=chunk.length;if(count>job.size)throw Error("oversized response");if(bytesPerSecond){const wait=(count-initial)*1000/bytesPerSecond-(performance.now()-started);if(wait>0)await delay(wait,undefined,{signal});}yield chunk;}}
   await pipeline(stream,bounded,createWriteStream(part,{flags:append?"a":"w",mode:0o600}),{signal});
  }
  const hash=createHash("sha256");for await(const chunk of createReadStream(part))hash.update(chunk);
