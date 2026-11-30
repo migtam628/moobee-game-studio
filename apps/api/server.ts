@@ -1,11 +1,12 @@
 import {createServer, type IncomingMessage, type ServerResponse} from "node:http";
 import {randomUUID} from "node:crypto";
-import {readFile} from "node:fs/promises";
+import {readFile,statfs} from "node:fs/promises";
 import pg from "pg";
 import {pipeline} from "node:stream/promises";
 import {byteRange} from "./range.ts";
 import {manifest,openPackage,validHash} from "./catalog.ts";
 const root=process.env.CATALOG_ROOT??"/catalog";
+let activeTransfers=0;let finishedTransfers=0;let failedTransfers=0;
 let pairingWindow=Date.now(),pairingAttempts=0;
 import {digest,token,equal,validName} from "./security.ts";
 const admin=process.env.ADMIN_TOKEN??"";
@@ -45,12 +46,14 @@ try{
     if(range)headers["content-range"]="bytes "+start+"-"+end+"/"+size;
     res.writeHead(range?206:200,headers);
     if(method==="HEAD"){res.end();return;}
-    await pipeline(f.createReadStream({start,end,autoClose:false}),res);return;
+    activeTransfers++;try{await pipeline(f.createReadStream({start,end,autoClose:false}),res);finishedTransfers++;}catch(e){failedTransfers++;throw e;}finally{activeTransfers--;}return;
    }finally{await f.close();}
   }
   return send(res,200,{packages:(await db.query("SELECT id,title,sha256,size_bytes,content_id,metadata,metadata_source FROM packages WHERE authorized_at IS NOT NULL ORDER BY created_at DESC LIMIT 500")).rows});
  }
  if(!isAdmin)return send(res,401,{error:"unauthorized"});
+ if(method==="GET"&&path==="/api/v1/storage"){const space=await statfs(root,{bigint:true});const totals=(await db.query("SELECT count(*)::text AS count,coalesce(sum(size_bytes),0)::text AS bytes FROM packages WHERE authorized_at IS NOT NULL")).rows[0];return send(res,200,{totalBytes:String(space.blocks*space.bsize),availableBytes:String(space.bavail*space.bsize),catalogBytes:totals.bytes,packageCount:totals.count});}
+ if(method==="GET"&&path==="/api/v1/transfers/status")return send(res,200,{active:activeTransfers,completedResponses:finishedTransfers,failedResponses:failedTransfers,scope:"server responses since start"});
  if(method==="POST"&&path==="/api/v1/packages/import"){
   const {sha256}=await body(req);if(!validHash(sha256))return send(res,400,{error:"invalid hash"});
   let m;try{m=await manifest(root,sha256);}catch{return send(res,400,{error:"invalid or missing authorized manifest"});}
