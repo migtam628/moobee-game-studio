@@ -8,7 +8,7 @@ fn summarize(v: Value) -> Result<Vec<Value>, String> {
   let id=e["id"].as_str().ok_or("invalid id")?;
   let status=e["status"].as_str().ok_or("invalid status")?;
   let size=e["job"]["size"].as_u64().ok_or("invalid size")?;
-  if id.len()!=36 || !id.bytes().all(|c| c.is_ascii_hexdigit()||c==b'-') || !["queued","running","paused","done","failed"].contains(&status) {return Err("invalid entry".into());}
+  if !valid_id(id) || !["queued","running","paused","done","failed"].contains(&status) {return Err("invalid entry".into());}
   out.push(json!({"id":id,"status":status,"size":size}));
  }
  Ok(out)
@@ -23,7 +23,9 @@ fn queue_summary() -> Result<Vec<Value>,String> {
  let mut data=Vec::new();
  file.take(1_048_577).read_to_end(&mut data).map_err(|_|"read failed")?;
  if data.len()>1_048_576 {return Err("queue too large".into());}
- summarize(serde_json::from_slice(&data).map_err(|_|"invalid queue JSON")?)
+ let mut rows=summarize(serde_json::from_slice(&data).map_err(|_|"invalid queue JSON")?)?;
+ for row in &mut rows {let id=row["id"].as_str().ok_or("invalid id")?;let size=row["size"].as_u64().ok_or("invalid size")?;let complete=row["status"]=="done";let file=root.join(format!("{}.pkg{}",id,if complete{""}else{".part"}));let bytes=std::fs::symlink_metadata(file).ok().filter(|m|m.is_file()&&!m.file_type().is_symlink()).map(|m|m.len().min(size)).unwrap_or(0);row["local_bytes"]=json!(bytes);}
+ Ok(rows)
 }
 fn valid_id(s:&str)->bool{s.len()==36&&s.bytes().enumerate().all(|(i,c)|if [8,13,18,23].contains(&i){c==b'-'}else{c.is_ascii_digit()||(b'a'..=b'f').contains(&c)})}
 #[tauri::command]
