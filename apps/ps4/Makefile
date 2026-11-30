@@ -24,6 +24,8 @@ test:
 	./space-test
 	$(CXX) -std=c++17 -Wall -Wextra -Werror tests/install_policy.cpp src/staging.cpp -o install-policy-test
 	./install-policy-test
+	$(CXX) -std=c++17 -Wall -Wextra -Werror tests/art_cache.cpp -o art-cache-test
+	./art-cache-test
 native-object:
 	test -n "$(OO_PS4_TOOLCHAIN)"
 	clang++-18 --target=x86_64-pc-freebsd12-elf -std=c++17 -fPIC -funwind-tables -isysroot "$(OO_PS4_TOOLCHAIN)" -isystem "$(OO_PS4_TOOLCHAIN)/include" -isystem "$(OO_PS4_TOOLCHAIN)/include/c++/v1" -DMOOBEE_EXPERIMENTAL_PAIRING=$(PAIRING) -c src/native.cpp -o native.o
