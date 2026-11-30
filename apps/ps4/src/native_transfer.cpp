@@ -17,13 +17,13 @@ Reservations ledger;
 struct ReservationScope {
  std::string hash;bool held=false;
  bool claim(const std::string& h){if(!reservationMutex||SDL_LockMutex(reservationMutex)!=0)return false;held=ledger.reserve(h,UINT64_MAX,0,0,0);if(held)hash=h;SDL_UnlockMutex(reservationMutex);return held;}
- bool capacity(const Stage& job,uint64_t bytes){
+ Capacity capacity(const Stage& job,uint64_t bytes){
 #if MOOBEE_STATVFS
-  if(!held||SDL_LockMutex(reservationMutex)!=0)return false;struct statvfs space{};
-  bool ok=statvfs(job.root.c_str(),&space)==0&&space.f_frsize&&uint64_t(space.f_bavail)<=UINT64_MAX/uint64_t(space.f_frsize)&&ledger.allocate(hash,uint64_t(space.f_bavail)*uint64_t(space.f_frsize),job.size,bytes);
-  SDL_UnlockMutex(reservationMutex);return ok;
+  if(!held||SDL_LockMutex(reservationMutex)!=0)return Capacity::Insufficient;struct statvfs space{};
+  Capacity result=Capacity::Insufficient;if(statvfs(job.root.c_str(),&space)==0&&space.f_frsize&&uint64_t(space.f_bavail)<=UINT64_MAX/uint64_t(space.f_frsize)){const auto available=uint64_t(space.f_bavail)*uint64_t(space.f_frsize);result=ledger.capacity(hash,available,job.size,bytes);if(result==Capacity::Available&&!ledger.allocate(hash,available,job.size,bytes))result=Capacity::Insufficient;}
+  SDL_UnlockMutex(reservationMutex);return result;
 #else
-  (void)job;(void)bytes;return false;
+  (void)job;(void)bytes;return Capacity::Insufficient;
 #endif
  }
  ~ReservationScope(){if(held&&SDL_LockMutex(reservationMutex)==0){ledger.release(hash);SDL_UnlockMutex(reservationMutex);}}
@@ -41,12 +41,12 @@ Step nativeDownloadStep(const Credentials& creds,const std::string& id,const std
  // Reconcile durable local state even while remotely paused; never dispatch a new chunk.
  bool finalPresent=false;if(!finalStagePresent(job,finalPresent))return Step::Failed;if(finalPresent){if(!finalizeStage(job,cancel,context))return Step::Failed;bytes=job.size;return report(creds,prefix,job,bytes,true,cancel,context);}
  uint64_t offsetBytes=0;if((cancel&&cancel(context))||!stageOffset(job,offsetBytes))return Step::Failed;bytes=offsetBytes;
- PendingAck pending;if(loadAck(root,id,pending)&&pending.hash==job.hash&&!pending.verified&&pending.bytes<=bytes){auto result=report(creds,prefix,job,bytes,false,cancel,context);if(result!=Step::Progress)return result;}
+ PendingAck pending;bool reconciled=false;if(loadAck(root,id,pending)&&pending.hash==job.hash&&!pending.verified&&pending.bytes<=bytes){auto result=report(creds,prefix,job,bytes,false,cancel,context);if(result!=Step::Progress)return result;reconciled=true;}
  if(bytes==job.size){if(!finalizeStage(job,cancel,context))return Step::Failed;return report(creds,prefix,job,bytes,true,cancel,context);}
- if(paused)return Step::Paused;
-if(!reservation.capacity(job,bytes))return Step::Failed;
- char offset[32];snprintf(offset,sizeof(offset),"%llu",static_cast<unsigned long long>(bytes));if(!httpsRequest(creds.origin,prefix+"/chunk/"+offset+"/"+job.hash,creds.token,"",reply,cancel,context))return failure(reply);
- if(payloadBytes)*payloadBytes=reply.body.size();uint64_t expected=job.size-bytes;if(expected>256*1024)expected=256*1024;
+ if(paused){if(bytes>0&&!reconciled){const auto result=report(creds,prefix,job,bytes,false,cancel,context);if(result!=Step::Progress)return result;}return Step::Paused;}
+const auto capacity=reservation.capacity(job,bytes);if(capacity==Capacity::Contended)return Step::Contended;if(capacity!=Capacity::Available)return Step::Failed;
+ char offset[32];snprintf(offset,sizeof(offset),"%llu",static_cast<unsigned long long>(bytes));if(!httpsRequest(creds.origin,prefix+"/chunk/"+offset+"/"+job.hash,creds.token,"",reply,cancel,context)){if(payloadBytes)*payloadBytes=reply.receivedBytes;return failure(reply);}
+ if(payloadBytes)*payloadBytes=reply.receivedBytes;uint64_t expected=job.size-bytes;if(expected>256*1024)expected=256*1024;
  if((cancel&&cancel(context))||reply.body.size()!=expected||!appendStage(job,bytes,reply.body))return Step::Failed;
  bytes+=expected;if(bytes==job.size){if(!finalizeStage(job,cancel,context))return Step::Failed;return report(creds,prefix,job,bytes,true,cancel,context);}return report(creds,prefix,job,bytes,false,cancel,context);
 }

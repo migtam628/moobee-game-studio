@@ -5,9 +5,10 @@
 extern "C" int nanosleep(const struct timespec*, struct timespec*);
 #endif
 #include <string>
+#include <stdint.h>
 namespace moobee {
 using CancelCheck=bool(*)(void*);
-struct Reply {int status=0;int platformError=0;int platformErrno=0;const char* stage="input";std::string body;};
+struct Reply {int status=0;int platformError=0;int platformErrno=0;const char* stage="input";std::string body;uint64_t receivedBytes=0;};
 // Experimental native transport. Platform certificate semantics must be validated on hardware.
 // Initialize before worker creation; shutdown only after all workers join.
 bool initializeNetworkOwner();

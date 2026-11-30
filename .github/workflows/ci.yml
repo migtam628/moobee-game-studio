@@ -51,6 +51,16 @@ jobs:
           test -n "$header"
           echo "OO_PS4_TOOLCHAIN=${header%/include/orbis/Pad.h}" >> "$GITHUB_ENV"
       - run: make -C apps/ps4 PAIRING=1 CONCURRENT=1 native-link
+      - name: Exact native linked-runtime inventory
+        run: |
+          sha256sum /tmp/oo.tar.gz
+          readelf -d apps/ps4/native.elf
+          for x in crt1.o libc libkernel libc++ libSceUserService libSceVideoOut libSceAudioOut libScePad libSceSysmodule libSceFreeType libSDL2 libSceNet libSceHttp libSceSsl; do
+            for lib in "$OO_PS4_TOOLCHAIN/lib/$x" "$OO_PS4_TOOLCHAIN/lib/$x".*; do
+              if [ -f "$lib" ]; then sha256sum "$lib"; fi
+            done
+          done
+          find "$OO_PS4_TOOLCHAIN" -maxdepth 2 -iname "*license*" -o -iname "*copying*"
   integration:
     runs-on: ubuntu-24.04
     steps:
