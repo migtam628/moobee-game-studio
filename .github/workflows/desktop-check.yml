@@ -43,3 +43,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cargo install cargo-audit --locked && cargo audit --file apps/desktop/gui/src-tauri/Cargo.lock --deny warnings
+  upstream-resolution:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve legitimate upstream candidates without altering committed lockfile
+        shell: bash
+        run: |
+          cp -r apps/desktop/gui/src-tauri "$RUNNER_TEMP/moo-candidate"
+          cd "$RUNNER_TEMP/moo-candidate"
+          cargo update -p serde_with -p tauri-utils
+          cargo tree --locked --target all -i chrono -e features || true
+          cargo install cargo-audit --locked
+          cargo audit --file Cargo.lock --deny warnings
