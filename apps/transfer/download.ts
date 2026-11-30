@@ -43,7 +43,9 @@ export async function download(job:Job,token:string,dest:string,signal?:AbortSig
 }
 
 async function fileHash(path:string,signal?:AbortSignal){const h=createHash("sha256");for await(const chunk of createReadStream(path)){signal?.throwIfAborted();h.update(chunk);}signal?.throwIfAborted();return h.digest("hex");}
-// Internal recovery only: preserve distinct partial files and mismatched sidecars.
+// Explicit maintenance entry point: no network, no final file deletion.
+export async function cleanCompleted(job:Job,dest:string,confirmed:boolean){if(!confirmed)throw Error("confirmation required");const st=await lstat(dest);if(!st.isFile()||st.size!==job.size||await fileHash(dest)!==job.sha256)throw Error("destination conflict");await cleanupVerifiedStaging(job,dest);}
+// Recovery only: preserve distinct partial files and mismatched sidecars.
 async function cleanupVerifiedStaging(job:Job,dest:string,signal?:AbortSignal){
  signal?.throwIfAborted();await syncDirectory(dirname(dest));const done=await lstat(dest,{bigint:true});
  try{const part=await lstat(dest+".part",{bigint:true});if(part.isFile()&&part.dev===done.dev&&part.ino===done.ino&&part.ino!==0n)await rm(dest+".part");}catch(e){if((e as NodeJS.ErrnoException).code!=="ENOENT")throw e;}
