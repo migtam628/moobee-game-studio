@@ -1,5 +1,6 @@
 CXX ?= c++
 PAIRING ?= 0
+CONCURRENT ?= 0
 .PHONY: test native-object native-link
 test:
 	$(CXX) -std=c++17 -Wall -Wextra -Werror tests/navigation.cpp -o host-test
@@ -40,9 +41,11 @@ test:
 	./utf8-test
 	$(CXX) -std=c++17 -Wall -Wextra -Werror tests/large_stage.cpp src/staging.cpp -o large-stage-test
 	./large-stage-test
+	$(CXX) -std=c++17 -Wall -Wextra -Werror tests/transfer_workers.cpp src/jobs.cpp -o transfer-workers-test
+	./transfer-workers-test
 native-object:
 	test -n "$(OO_PS4_TOOLCHAIN)"
-	clang++-18 --target=x86_64-pc-freebsd12-elf -std=c++17 -fPIC -funwind-tables -isysroot "$(OO_PS4_TOOLCHAIN)" -isystem "$(OO_PS4_TOOLCHAIN)/include" -isystem "$(OO_PS4_TOOLCHAIN)/include/c++/v1" -DMOOBEE_EXPERIMENTAL_PAIRING=$(PAIRING) -c src/native.cpp -o native.o
+	clang++-18 --target=x86_64-pc-freebsd12-elf -std=c++17 -fPIC -funwind-tables -isysroot "$(OO_PS4_TOOLCHAIN)" -isystem "$(OO_PS4_TOOLCHAIN)/include" -isystem "$(OO_PS4_TOOLCHAIN)/include/c++/v1" -DMOOBEE_EXPERIMENTAL_PAIRING=$(PAIRING) -DMOOBEE_EXPERIMENTAL_CONCURRENT=$(CONCURRENT) -c src/native.cpp -o native.o
 
 	clang++-18 --target=x86_64-pc-freebsd12-elf -std=c++17 -fPIC -funwind-tables -isysroot "$(OO_PS4_TOOLCHAIN)" -isystem "$(OO_PS4_TOOLCHAIN)/include" -isystem "$(OO_PS4_TOOLCHAIN)/include/c++/v1" -c src/https.cpp -o https.o
 
