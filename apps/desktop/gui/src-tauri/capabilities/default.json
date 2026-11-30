@@ -1,0 +1,10 @@
+{
+  "identifier": "main-local",
+  "description": "Local read-only dashboard; no shell or external URL permissions",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default"
+  ]
+}
