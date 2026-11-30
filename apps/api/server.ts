@@ -48,13 +48,13 @@ try{
     await pipeline(f.createReadStream({start,end,autoClose:false}),res);return;
    }finally{await f.close();}
   }
-  return send(res,200,{packages:(await db.query("SELECT id,title,sha256,size_bytes,content_id FROM packages WHERE authorized_at IS NOT NULL ORDER BY created_at DESC LIMIT 500")).rows});
+  return send(res,200,{packages:(await db.query("SELECT id,title,sha256,size_bytes,content_id,metadata,metadata_source FROM packages WHERE authorized_at IS NOT NULL ORDER BY created_at DESC LIMIT 500")).rows});
  }
  if(!isAdmin)return send(res,401,{error:"unauthorized"});
  if(method==="POST"&&path==="/api/v1/packages/import"){
   const {sha256}=await body(req);if(!validHash(sha256))return send(res,400,{error:"invalid hash"});
   let m;try{m=await manifest(root,sha256);}catch{return send(res,400,{error:"invalid or missing authorized manifest"});}
-  const q=await db.query("INSERT INTO packages(id,title,sha256,size_bytes,content_id,provenance,authorized_at) VALUES($1,$2,$3,$4,$5,$6,now()) ON CONFLICT(sha256) DO UPDATE SET title=excluded.title,content_id=excluded.content_id,provenance=excluded.provenance,authorized_at=now() RETURNING id",[randomUUID(),m.title,sha256,m.sizeBytes,m.contentId,m.provenance]);return send(res,201,{id:q.rows[0].id});
+  const q=await db.query("INSERT INTO packages(id,title,sha256,size_bytes,content_id,provenance,authorized_at,metadata,metadata_source) VALUES($1,$2,$3,$4,$5,$6,now(),$7,$8) ON CONFLICT(sha256) DO UPDATE SET title=excluded.title,content_id=excluded.content_id,provenance=excluded.provenance,authorized_at=now(),metadata=excluded.metadata,metadata_source=excluded.metadata_source RETURNING id",[randomUUID(),m.title,sha256,m.sizeBytes,m.contentId,m.provenance,JSON.stringify(m.metadata),m.metadataSource]);return send(res,201,{id:q.rows[0].id});
  }
  if(method==="POST"&&path==="/api/v1/pairing-codes"){
   const code=token();await db.query("DELETE FROM pairing_codes WHERE expires_at<=now()");
