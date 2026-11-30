@@ -55,7 +55,7 @@ int main(){
   }
   OrbisPadData data{};if(scePadReadState(handle,&data)<0)break;unsigned pressed=data.buttons&~previous;previous=data.buttons;
   if(pressed&ORBIS_PAD_BUTTON_OPTIONS){nav.running=false;downloading=false;session.cancel();}
-  if(pressed&ORBIS_PAD_BUTTON_L2){downloading=false;if(pending==Pending::Download||pending==Pending::Probe||pending==Pending::Artwork||pending==Pending::Handoff)session.cancel();if(!session.busy()&&queueReady&&!downloadId.empty()){for(const auto& j:jobs.list())if(j.id==downloadId){auto bytes=j.bytes;if(!jobs.change(downloadId,moobee::JobState::Paused,bytes))queueReady=false;break;}downloadId.clear();}}
+  if(pressed&ORBIS_PAD_BUTTON_L2){downloading=false;if(pending==Pending::Download||pending==Pending::Probe||pending==Pending::Artwork||pending==Pending::Catalog||pending==Pending::Handoff)session.cancel();if(!session.busy()&&queueReady&&!downloadId.empty()){for(const auto& j:jobs.list())if(j.id==downloadId){auto bytes=j.bytes;if(!jobs.change(downloadId,moobee::JobState::Paused,bytes))queueReady=false;break;}downloadId.clear();}}
   if(!session.busy()){
    if(pressed&ORBIS_PAD_BUTTON_L1){confirmId.clear();handoffPath.clear();nav.previous();}
    if(pressed&ORBIS_PAD_BUTTON_R1){confirmId.clear();handoffPath.clear();nav.next();}
