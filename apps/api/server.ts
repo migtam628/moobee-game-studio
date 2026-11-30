@@ -47,7 +47,7 @@ try{
  const nativeTransfer=path.match(/^\/api\/v1\/native-transfer\/([a-f0-9-]{36})\/(manifest|chunk\/([0-9]{1,16})\/([a-f0-9]{64}))$/);
  const artwork=path.match(/^\/api\/v1\/packages\/([a-f0-9-]{36})\/artwork(?:\/(rgba))?$/);
  const download=path.match(/^\/api\/v1\/packages\/([a-f0-9-]{36})\/download$/);
- if((method==="GET"&&(path==="/api/v1/catalog"||path==="/api/v1/catalog/native"||path==="/api/v1/catalog/native/v2"||path==="/api/v1/catalog/native/v3"))||((method==="GET"||method==="HEAD")&&download)||(method==="GET"&&(artwork||nativeTransfer))||(method==="POST"&&nativeAck)||((method==="GET"||method==="POST")&&nativeControl)){
+ if((method==="GET"&&(path==="/api/v1/catalog"||path==="/api/v1/catalog/native"||path==="/api/v1/catalog/native/v2"||path==="/api/v1/catalog/native/v3"||path==="/api/v1/catalog/native/v4"))||((method==="GET"||method==="HEAD")&&download)||(method==="GET"&&(artwork||nativeTransfer))||(method==="POST"&&nativeAck)||((method==="GET"||method==="POST")&&nativeControl)){
   const credential=auth.startsWith("Bearer ")?auth.slice(7):"";
   const device=isAdmin?null:(/^[a-f0-9]{64}$/.test(credential)?(await db.query("SELECT id FROM devices WHERE token_hash=$1 AND revoked_at IS NULL",[digest(credential)])).rows[0]:null);
   if(!isAdmin&&!device)return send(res,401,{error:"unauthorized"});
