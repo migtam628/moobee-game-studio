@@ -3,6 +3,8 @@ CXX ?= c++
 test:
 	$(CXX) -std=c++17 -Wall -Wextra -Werror tests/navigation.cpp -o host-test
 	./host-test
+	$(CXX) -std=c++17 -Wall -Wextra -Werror tests/protocol.cpp -o protocol-test
+	./protocol-test
 native-object:
 	test -n "$(OO_PS4_TOOLCHAIN)"
 	clang++-18 --target=x86_64-pc-freebsd12-elf -std=c++17 -fPIC -funwind-tables -isysroot "$(OO_PS4_TOOLCHAIN)" -isystem "$(OO_PS4_TOOLCHAIN)/include" -isystem "$(OO_PS4_TOOLCHAIN)/include/c++/v1" -c src/native.cpp -o native.o
