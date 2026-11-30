@@ -60,3 +60,26 @@ jobs:
           cargo tree --locked --target all -i chrono -e features || true
           cargo install cargo-audit --locked
           cargo audit --file Cargo.lock --deny warnings
+  direct-webview-candidate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Audit isolated direct Wry and Tao dependency candidate
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/moo-direct/src"
+          cd "$RUNNER_TEMP/moo-direct"
+          printf '[package]\nname="moo-direct-candidate"\nversion="0.1.0"\nedition="2021"\nlicense="MIT"\n[dependencies]\nwry="=0.58.2"\ntao="=0.38.0"\n' > Cargo.toml
+          printf 'fn main() {}\n' > src/main.rs
+          cargo generate-lockfile
+          cargo metadata --locked --format-version 1 > metadata.json
+          python -c 'import json,collections; p=json.load(open("metadata.json",encoding="utf-8"))["packages"]; print("CANDIDATE_PACKAGES",len(p)); print("CHRONO_COUNT",sum(x["name"]=="chrono" for x in p)); print(collections.Counter(x.get("license") for x in p))'
+          cargo install cargo-audit --locked
+          cargo audit --file Cargo.lock --deny warnings
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-webview-candidate-review
+          path: |
+            ${{ runner.temp }}/moo-direct/Cargo.lock
+            ${{ runner.temp }}/moo-direct/metadata.json
