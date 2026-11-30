@@ -36,7 +36,7 @@ bool initializeNetworkOwner(){if(sharedNetwork.mutex)return false;sharedNetwork.
 void shutdownNetworkOwner(){auto m=sharedNetwork.mutex;if(!m)return;if(SDL_LockMutex(m)!=0)return;if(sharedNetwork.users){SDL_UnlockMutex(m);return;}sharedNetwork.cleanup();sharedNetwork.mutex=nullptr;SDL_UnlockMutex(m);SDL_DestroyMutex(m);}
 bool httpsRequest(const std::string& origin,const std::string& path,const std::string& token,const std::string& post,Reply& reply,CancelCheck cancel,void* context){
  reply=Reply{};const uint32_t started=SDL_GetTicks();auto stopped=[&](){if(cancel&&cancel(context)){reply.stage="cancelled";reply.body.clear();return true;}if(uint32_t(SDL_GetTicks()-started)>=30000){reply.stage="request-deadline";reply.body.clear();return true;}return false;};if(stopped())return false;
- if(!validOrigin(origin)||(path!="/api/v1/devices/pair"&&path!="/api/v1/health"&&path!="/api/v1/catalog"&&path!="/api/v1/catalog/native"&&path!="/api/v1/catalog/native/v2"&&path!="/api/v1/catalog/native/v3"&&!extraPath(path))||(!token.empty()&&!hexToken(token))||post.size()>1024)return false;
+ if(!validOrigin(origin)||(path!="/api/v1/devices/pair"&&path!="/api/v1/health"&&path!="/api/v1/catalog"&&path!="/api/v1/catalog/native"&&path!="/api/v1/catalog/native/v2"&&path!="/api/v1/catalog/native/v3"&&path!="/api/v1/catalog/native/v4"&&!extraPath(path))||(!token.empty()&&!hexToken(token))||post.size()>1024)return false;
  if(path=="/api/v1/health"&&(!post.empty()||!token.empty()))return false;
  const bool ack=path.compare(0,24,"/api/v1/native-transfer/")==0&&((path.size()==24+36+4&&path.substr(path.size()-4)=="/ack")||(path.size()==24+36+8&&path.substr(path.size()-8)=="/control"&&!post.empty()));
  if(ack&&(post.empty()||token.empty()))return false;

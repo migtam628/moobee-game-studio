@@ -82,6 +82,9 @@ pause_payload="$(jq -nc --arg d "$progress_device" --arg p "$pkg" '{deviceId:$d,
 test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $desktop_token" -H 'Content-Type: application/json' -d "$pause_payload" "$progress")" = 401
 curl -fsS -X POST -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' -d "$pause_payload" "$progress"
 test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $desktop_token" "$nt/chunk/0/$hash")" = 423
+# Previously durable bytes may be reconciled while paused, but new chunks remain denied.
+curl -fsS -X POST -H "Authorization: Bearer $desktop_token" -H 'Content-Type: application/json' -d "$(jq -nc --arg h "$hash" '{sha256:$h,bytes:128,verified:true}')" "$nt/ack"
+curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$progress" | jq -e 'any(.transfers[];.paused==true and .acknowledged_bytes=="128")'
 curl -fsS -X POST -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' -d "$(jq '.paused=false' <<< "$pause_payload")" "$progress"
 curl -fsS -H "Authorization: Bearer $desktop_token" "$nt/chunk/0/$hash" | sha256sum | grep -F "$hash"
 
@@ -108,3 +111,7 @@ curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$progress" | jq -e 'any(.tran
 
 test "$(curl -s -o /dev/null -w '%{http_code}' "$base/catalog/native/v3")" = 401
 curl -fsS -H "Authorization: Bearer $desktop_token" "$base/catalog/native/v3" | grep -F "MOOBEE3"
+
+# Backward compatible v4 adds two bounded, descriptive SFO metadata fields.
+test "$(curl -s -o /dev/null -w '%{http_code}' "$base/catalog/native/v4")" = 401
+curl -fsS -H "Authorization: Bearer $desktop_token" "$base/catalog/native/v4" | awk -F "\t" 'NR==1 {if ($0!="MOOBEE4") exit 1;next} {if(NF!=7) exit 1;n++} END {if(n<1) exit 1}'
