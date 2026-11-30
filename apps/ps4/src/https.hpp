@@ -6,7 +6,7 @@ extern "C" int nanosleep(const struct timespec*, struct timespec*);
 #endif
 #include <string>
 namespace moobee {
-struct Reply {int status=0;int platformError=0;const char* stage="input";std::string body;};
+struct Reply {int status=0;int platformError=0;int platformErrno=0;const char* stage="input";std::string body;};
 // Experimental native transport. Platform certificate semantics must be validated on hardware.
 bool httpsRequest(const std::string& origin,const std::string& path,const std::string& token,const std::string& post,Reply& reply);
 bool pairDevice(const std::string& origin,const std::string& code,std::string& token);
