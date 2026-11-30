@@ -82,6 +82,6 @@ mod invocation_tests{
   let dir=std::env::temp_dir().join(format!("moobee-invoke-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
   std::fs::create_dir(&dir).unwrap();let cli=dir.join("fixture.mjs");
   std::fs::write(&cli,"process.exit(process.argv[2] === 'run' && process.argv.length === 3 ? 0 : 9);").unwrap();
-  let ok=invoke_cli(node.clone(),cli.clone(),control_args("run".into(),None).unwrap());let bad=invoke_cli(node,cli,control_args("pause".into(),None).unwrap());std::fs::write(&cli,"setInterval(()=>{},1000);").unwrap();let mut child=command(&PathBuf::from(std::env::var_os("MOOBEE_TEST_NODE").unwrap()),&cli,&[]).spawn().unwrap();assert!(wait_child(&mut child,Some(Duration::from_millis(200)),||false).is_err());assert!(child.try_wait().unwrap().is_some());std::fs::remove_dir_all(dir).unwrap();assert!(ok.is_ok());assert!(bad.is_err());
+  let ok=invoke_cli(node.clone(),cli.clone(),control_args("run".into(),None).unwrap());let bad=invoke_cli(node,cli.clone(),control_args("pause".into(),None).unwrap());std::fs::write(&cli,"setInterval(()=>{},1000);").unwrap();let mut child=command(&PathBuf::from(std::env::var_os("MOOBEE_TEST_NODE").unwrap()),&cli,&[]).spawn().unwrap();assert!(wait_child(&mut child,Some(Duration::from_millis(200)),||false).is_err());assert!(child.try_wait().unwrap().is_some());std::fs::remove_dir_all(dir).unwrap();assert!(ok.is_ok());assert!(bad.is_err());
  }
 }
