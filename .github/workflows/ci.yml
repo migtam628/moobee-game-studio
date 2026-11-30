@@ -49,6 +49,9 @@ jobs:
           bash tests/integration.sh
       - if: always()
         run: docker compose logs --no-color
+        env:
+          ADMIN_TOKEN: cleanup-only
+          POSTGRES_PASSWORD: cleanup-only
       - if: always()
         run: docker compose down -v
         env:
