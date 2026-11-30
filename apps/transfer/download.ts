@@ -1,9 +1,10 @@
 import {createHash} from "node:crypto";
 import {createReadStream,createWriteStream} from "node:fs";
-import {stat,rename,rm,writeFile,readFile} from "node:fs/promises";
+import {stat,rename,rm,writeFile,readFile,open,link} from "node:fs/promises";
 import {pipeline} from "node:stream/promises";
 import {Readable} from "node:stream";
 import {setTimeout as delay} from "node:timers/promises";
+import {dirname} from "node:path";
 import {performance} from "node:perf_hooks";
 export type Job={url:string;sha256:string;size:number};
 export async function download(job:Job,token:string,dest:string,signal?:AbortSignal,bytesPerSecond=0){
@@ -13,6 +14,8 @@ export async function download(job:Job,token:string,dest:string,signal?:AbortSig
  if(!/^[a-f0-9]{64}$/.test(job.sha256)||!Number.isSafeInteger(job.size)||job.size<=0)throw Error("invalid job");
  const part=dest+".part",state=dest+".json",etag='"'+job.sha256+'"';
  const expected=JSON.stringify(job);
+ // Recover a file finalized before queue state was committed; never overwrite existing output.
+ try{const st=await stat(dest);if(!st.isFile()||st.size!==job.size||await fileHash(dest)!==job.sha256)throw Error("destination conflict");await syncDirectory(dirname(dest));await rm(part,{force:true});await rm(state,{force:true});await syncDirectory(dirname(dest));return;}catch(e){if((e as NodeJS.ErrnoException).code!=="ENOENT")throw e;}
  let old="";try{old=await readFile(state,"utf8");}catch(e){if((e as NodeJS.ErrnoException).code!=="ENOENT")throw e;}
  if(old!==expected){await rm(part,{force:true});await writeFile(state,expected,{mode:0o600});}
  let offset=0;try{offset=(await stat(part)).size;}catch(e){if((e as NodeJS.ErrnoException).code!=="ENOENT")throw e;}
@@ -34,5 +37,9 @@ export async function download(job:Job,token:string,dest:string,signal?:AbortSig
  }
  const hash=createHash("sha256");for await(const chunk of createReadStream(part))hash.update(chunk);
  if((await stat(part)).size!==job.size||hash.digest("hex")!==job.sha256){await rm(part,{force:true});throw Error("integrity failure");}
- await rename(part,dest);await rm(state,{force:true});
+ const fd=await open(part,"r");try{await fd.sync();}finally{await fd.close();}
+ await link(part,dest);await syncDirectory(dirname(dest));await rm(part,{force:true});await rm(state,{force:true});await syncDirectory(dirname(dest));
 }
+
+async function fileHash(path:string){const h=createHash("sha256");for await(const chunk of createReadStream(path))h.update(chunk);return h.digest("hex");}
+async function syncDirectory(path:string){const f=await open(path,"r");try{await f.sync();}finally{await f.close();}}
