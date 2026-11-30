@@ -1,8 +1,11 @@
 CXX ?= c++
-.PHONY: test native-object
+.PHONY: test native-object native-link
 test:
 	$(CXX) -std=c++17 -Wall -Wextra -Werror tests/navigation.cpp -o host-test
 	./host-test
 native-object:
 	test -n "$(OO_PS4_TOOLCHAIN)"
-	clang++-18 --target=x86_64-pc-freebsd12-elf -std=c++17 -fPIC -funwind-tables -isystem "$(OO_PS4_TOOLCHAIN)/include" -c src/native.cpp -o native.o
+	clang++-18 --target=x86_64-pc-freebsd12-elf -std=c++17 -fPIC -funwind-tables -isysroot "$(OO_PS4_TOOLCHAIN)" -isystem "$(OO_PS4_TOOLCHAIN)/include" -isystem "$(OO_PS4_TOOLCHAIN)/include/c++/v1" -c src/native.cpp -o native.o
+
+native-link: native-object
+	ld.lld-18 -m elf_x86_64 -pie --script "$(OO_PS4_TOOLCHAIN)/link.x" --eh-frame-hdr -L"$(OO_PS4_TOOLCHAIN)/lib" native.o -lc -lkernel -lc++ -lSceUserService -lSceVideoOut -lSceAudioOut -lScePad -lSceSysmodule -lSceFreeType -lSDL2 "$(OO_PS4_TOOLCHAIN)/lib/crt1.o" -o native.elf
