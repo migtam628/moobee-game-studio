@@ -12,7 +12,7 @@ int Session::work(void* p){auto& s=*static_cast<Session*>(p);switch(s.task){
  case Task::Pair:s.ok=pairAndSave(s.path,s.origin,s.code);s.code.clear();break;
  case Task::Catalog:s.ok=loadCatalog(s.creds.origin,s.creds.token,s.items);s.creds.token.clear();break;
  case Task::Artwork:s.artwork=Artwork{};s.ok=httpsRequest(s.creds.origin,"/api/v1/packages/"+s.id+"/artwork/rgba",s.creds.token,"",s.reply,shouldCancel,&s)&&parseArtwork(s.reply.body,s.artwork);s.creds.token.clear();break;
- case Task::Download:s.step=nativeDownloadStep(s.creds,s.id,s.path,s.bytes,shouldCancel,&s);s.ok=s.step!=Step::Failed;s.creds.token.clear();break;
+ case Task::Download:s.step=nativeDownloadStep(s.creds,s.id,s.path,s.bytes,shouldCancel,&s);s.ok=s.step==Step::Progress||s.step==Step::Verified;s.creds.token.clear();break;
  }SDL_AtomicSet(&s.finished,1);return 0;}
 bool Session::poll(){if(!thread||!SDL_AtomicGet(&finished))return false;join();return true;}
 void Session::join(){if(thread){SDL_WaitThread(thread,nullptr);thread=nullptr;}}
