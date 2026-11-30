@@ -38,7 +38,8 @@ export async function download(job:Job,token:string,dest:string,signal?:AbortSig
  }
  const hash=createHash("sha256");for await(const chunk of createReadStream(part)){signal?.throwIfAborted();hash.update(chunk);}signal?.throwIfAborted();
  if((await stat(part)).size!==job.size||hash.digest("hex")!==job.sha256){await rm(part,{force:true});throw Error("integrity failure");}
- const fd=await open(part,"r");try{await fd.sync();}finally{await fd.close();}
+ // FlushFileBuffers requires write access on Windows. Staging is owned and writable.
+ const fd=await open(part,"r+");try{await fd.sync();}finally{await fd.close();}
  await link(part,dest);await syncDirectory(dirname(dest));await rm(part,{force:true});await rm(state,{force:true});await syncDirectory(dirname(dest));
 }
 
