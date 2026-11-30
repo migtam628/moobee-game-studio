@@ -46,7 +46,7 @@ fn invoke_cli(node:PathBuf,cli:PathBuf,args:Vec<String>)->Result<(),String>{
  if !node.is_absolute()||!cli.is_absolute()||!node.is_file()||!cli.is_file(){return Err("invalid configured paths".into());}
  if closing(){return Err("closing".into());}
  let run=args.first().is_some_and(|x|x=="run");
- let mut child=command(&node,&cli,&args).spawn().map_err(|_|"CLI unavailable")?;
+ let mut cmd=command(&node,&cli,&args);if run{cmd.stdin(Stdio::piped()).env("MOOBEE_GUI_PARENT_PIPE","1");}else{cmd.env_remove("MOOBEE_GUI_PARENT_PIPE");}let mut child=cmd.spawn().map_err(|_|"CLI unavailable")?;let _parent_pipe=child.stdin.take();
  if !run{return wait_child(&mut child,Some(Duration::from_secs(25)),closing);}
  loop{if let Some(status)=child.try_wait().map_err(|_|"CLI wait failed")?{return if status.success(){Ok(())}else{Err("operation failed".into())};}if closing(){cooperative_stop(&node,&cli,child.id());return wait_child(&mut child,Some(Duration::from_secs(5)),||false);}std::thread::sleep(Duration::from_millis(40));}
 }

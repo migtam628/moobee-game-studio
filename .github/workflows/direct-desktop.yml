@@ -1,7 +1,7 @@
 name: Direct desktop validation
 on:
   pull_request:
-    paths: ['apps/desktop/**', 'apps/transfer/**', 'tests/desktop-live.ts', 'tests/desktop-*.test.ts', 'tests/private-queue-fixture.ts', 'scripts/windows-queue-acl.ps1', '.github/workflows/direct-desktop.yml']
+    paths: ['apps/desktop/**', 'apps/transfer/**', 'tests/desktop-live.ts', 'tests/desktop-lifecycle.ts', 'tests/desktop-*.test.ts', 'tests/private-queue-fixture.ts', 'scripts/windows-queue-acl.ps1', '.github/workflows/direct-desktop.yml']
 permissions:
   contents: read
 jobs:
@@ -17,7 +17,7 @@ jobs:
         with:
           node-version: '22'
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev xvfb
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev xvfb openbox xdotool
       - run: node --experimental-strip-types --test tests/desktop-coordination.test.ts tests/desktop-process.test.ts tests/desktop-private.test.ts
       - run: node --check apps/desktop/direct/frontend/app.js
       - name: Lock and inventory
@@ -66,6 +66,17 @@ jobs:
             xvfb-run -a node --experimental-strip-types tests/desktop-live.ts "$exe"
           else
             node --experimental-strip-types tests/desktop-live.ts "$exe"
+          fi
+      - name: Native GUI close and forced writer recovery
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          exe=apps/desktop/direct/target/debug/moobee-desktop-direct
+          if [ "$RUNNER_OS" = Windows ]; then exe="$exe.exe"; fi
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a bash -c 'openbox >/tmp/moo-openbox.log 2>&1 & wm=$!; trap "kill $wm || true" EXIT; sleep 1; node --experimental-strip-types tests/desktop-lifecycle.ts "$1"' bash "$exe"
+          else
+            node --experimental-strip-types tests/desktop-lifecycle.ts "$exe"
           fi
   audit:
     runs-on: ubuntu-24.04
