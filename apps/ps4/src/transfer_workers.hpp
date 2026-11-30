@@ -21,7 +21,7 @@ public:
   if(!ready)pause();
   for(auto& s:slots){
    if(s.worker.poll()){
-    auto result=s.worker.step;auto bytes=s.worker.bytes;const uint32_t pace=pacingDelay(s.worker.payloadBytes,s.rateAtStart,now-s.started);s.due=now+pace;
+    auto result=s.worker.step;auto bytes=knownLocalBytes(s.worker.bytes,s.before);const uint32_t pace=pacingDelay(s.worker.payloadBytes,s.rateAtStart,now-s.started);s.due=now+pace;
     if(result==Step::Verified){update(jobs,s.id,JobState::Verified,bytes,ready);status="VERIFIED - MANUAL INSTALL ONLY";s.id.clear();}
     else if(!enabled||s.worker.wasCancelled()){update(jobs,s.id,JobState::Paused,bytes>=s.before?bytes:s.before,ready);status="PAUSED";s.id.clear();}
     else if(result==Step::Paused){update(jobs,s.id,JobState::RemotePaused,bytes>=s.before?bytes:s.before,ready);remoteDue=now+5000;status="REMOTE PAUSED";s.id.clear();}
