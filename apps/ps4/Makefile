@@ -43,6 +43,8 @@ test:
 	./large-stage-test
 	$(CXX) -std=c++17 -Wall -Wextra -Werror tests/transfer_workers.cpp src/jobs.cpp -o transfer-workers-test
 	./transfer-workers-test
+	$(CXX) -std=c++17 -pthread -Wall -Wextra -Werror tests/worker_stress.cpp src/jobs.cpp -o worker-stress-test
+	./worker-stress-test
 native-object:
 	test -n "$(OO_PS4_TOOLCHAIN)"
 	clang++-18 --target=x86_64-pc-freebsd12-elf -std=c++17 -fPIC -funwind-tables -isysroot "$(OO_PS4_TOOLCHAIN)" -isystem "$(OO_PS4_TOOLCHAIN)/include" -isystem "$(OO_PS4_TOOLCHAIN)/include/c++/v1" -DMOOBEE_EXPERIMENTAL_PAIRING=$(PAIRING) -DMOOBEE_EXPERIMENTAL_CONCURRENT=$(CONCURRENT) -c src/native.cpp -o native.o
