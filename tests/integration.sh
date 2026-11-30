@@ -35,3 +35,6 @@ test "$(curl -s -o /dev/null -w '%{http_code}' "$base/storage")" = 401
 test "$(curl -s -o /dev/null -w '%{http_code}' "$base/transfers/status")" = 401
 curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$base/storage" | jq -e '(.totalBytes|tonumber)>0 and (.packageCount|tonumber)>=1'
 curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$base/transfers/status" | jq -e '.active==0 and .completedResponses>=2'
+
+test "$(curl -s -o /dev/null -w '%{http_code}' "$base/catalog/native")" = 401
+curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$base/catalog/native" | grep -F "CI synthetic fixture"
