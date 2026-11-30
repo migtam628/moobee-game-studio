@@ -92,3 +92,6 @@ test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer
 test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $desktop_token" -H 'Content-Type: application/json' -d "$(jq '.bytes=129' <<< "$ack_json")" "$ack")" = 400
 curl -fsS -X POST -H "Authorization: Bearer $desktop_token" -H 'Content-Type: application/json' -d "$ack_json" "$ack"
 curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$progress" | jq -e 'any(.transfers[];.acknowledged_bytes=="128" and .client_verified==true)'
+
+test "$(curl -s -o /dev/null -w '%{http_code}' "$base/catalog/native/v2")" = 401
+curl -fsS -H "Authorization: Bearer $desktop_token" "$base/catalog/native/v2" | grep -F "CI synthetic fixture"
