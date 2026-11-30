@@ -15,7 +15,7 @@ void report(const Credentials& c,const std::string& prefix,const Stage& job,uint
 Step nativeDownloadStep(const Credentials& creds,const std::string& id,const std::string& root,uint64_t& bytes,CancelCheck cancel,void* context){
  bytes=0;const std::string prefix="/api/v1/native-transfer/"+id;Reply reply;Stage job;
  if(!httpsRequest(creds.origin,prefix+"/manifest",creds.token,"",reply,cancel,context) )return failure(reply);if(!nativeManifest(reply.body,root,job))return Step::Failed;
- if(verifiedStage(job)){bytes=job.size;report(creds,prefix,job,bytes,true,cancel,context);return Step::Verified;}
+ if(verifiedStage(job)){if(!finalizeStage(job))return Step::Failed;bytes=job.size;report(creds,prefix,job,bytes,true,cancel,context);return Step::Verified;}
  if(!stageOffset(job,bytes))return Step::Failed;
  if(bytes==job.size){if(!finalizeStage(job))return Step::Failed;report(creds,prefix,job,bytes,true,cancel,context);return Step::Verified;}
 #if MOOBEE_STATVFS
