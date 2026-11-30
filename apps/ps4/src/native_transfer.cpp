@@ -38,14 +38,14 @@ Step nativeDownloadStep(const Credentials& creds,const std::string& id,const std
  if(!httpsRequest(creds.origin,prefix+"/manifest",creds.token,"",reply,cancel,context) )return failure(reply);if(!nativeManifest(reply.body,root,job))return Step::Failed;ReservationScope reservation;if(!reservation.claim(job.hash))return Step::Contended;
  if(!httpsRequest(creds.origin,prefix+"/control",creds.token,"",reply,cancel,context))return failure(reply);
  const auto& control=reply.body;if(control.compare(0,6,"MOOC1\n")!=0)return Step::Failed;auto end=control.find('\n',6);if(end==std::string::npos||end==6||end-6>15||control.size()!=end+3||control.back()!='\n'||(control[end+1]!='0'&&control[end+1]!='1'))return Step::Failed;auto revision=control.substr(6,end-6);for(char c:revision)if(c<'0'||c>'9')return Step::Failed;const bool paused=control[end+1]=='1';Reply seen;if(!httpsRequest(creds.origin,prefix+"/control",creds.token,"{\"revision\":"+revision+"}",seen,cancel,context)){if(seen.status==409)return Step::Retryable;return failure(seen);}if(paused)return Step::Paused;
- if(verifiedStage(job)){if(!finalizeStage(job))return Step::Failed;bytes=job.size;return report(creds,prefix,job,bytes,true,cancel,context);}
+ if(verifiedStage(job,cancel,context)){if(!finalizeStage(job,cancel,context))return Step::Failed;bytes=job.size;return report(creds,prefix,job,bytes,true,cancel,context);}
  if(!stageOffset(job,bytes))return Step::Failed;
  PendingAck pending;if(loadAck(root,id,pending)&&pending.hash==job.hash&&!pending.verified&&pending.bytes<=bytes){auto result=report(creds,prefix,job,bytes,false,cancel,context);if(result!=Step::Progress)return result;}
- if(bytes==job.size){if(!finalizeStage(job))return Step::Failed;return report(creds,prefix,job,bytes,true,cancel,context);}
+ if(bytes==job.size){if(!finalizeStage(job,cancel,context))return Step::Failed;return report(creds,prefix,job,bytes,true,cancel,context);}
 if(!reservation.capacity(job,bytes))return Step::Failed;
  char offset[32];snprintf(offset,sizeof(offset),"%llu",static_cast<unsigned long long>(bytes));if(!httpsRequest(creds.origin,prefix+"/chunk/"+offset+"/"+job.hash,creds.token,"",reply,cancel,context))return failure(reply);
  if(payloadBytes)*payloadBytes=reply.body.size();uint64_t expected=job.size-bytes;if(expected>256*1024)expected=256*1024;
  if((cancel&&cancel(context))||reply.body.size()!=expected||!appendStage(job,bytes,reply.body))return Step::Failed;
- bytes+=expected;if(bytes==job.size){if(!finalizeStage(job))return Step::Failed;return report(creds,prefix,job,bytes,true,cancel,context);}return report(creds,prefix,job,bytes,false,cancel,context);
+ bytes+=expected;if(bytes==job.size){if(!finalizeStage(job,cancel,context))return Step::Failed;return report(creds,prefix,job,bytes,true,cancel,context);}return report(creds,prefix,job,bytes,false,cancel,context);
 }
 }
