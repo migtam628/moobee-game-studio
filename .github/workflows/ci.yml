@@ -14,7 +14,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: if test -f package-lock.json; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
+      - run: npm ci --no-audit --no-fund
       - run: npm ls --all
       - run: npm sbom --sbom-format cyclonedx > /tmp/sbom.json
       - uses: actions/upload-artifact@v4
@@ -26,11 +26,6 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm audit --audit-level=high
-      - name: Lockfile review export
-        run: |
-          if ! git ls-files --error-unmatch package-lock.json >/dev/null 2>&1; then
-            node -e 'const p=require("./package-lock.json");for(const e of Object.values(p.packages)){if(e.resolved&&!e.resolved.startsWith("https://registry.npmjs.org/"))throw Error("unexpected registry");} console.log("LOCK_BEGIN");console.log(JSON.stringify(p));console.log("LOCK_END");'
-          fi
   native-host:
     runs-on: ubuntu-24.04
     steps:
