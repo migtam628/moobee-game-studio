@@ -31,7 +31,7 @@ try{
   return q.rowCount?send(res,201,{id,token:secret}):send(res,403,{error:"invalid or expired code"});
  }
  const download=path.match(/^\/api\/v1\/packages\/([a-f0-9-]{36})\/download$/);
- if((method==="GET"&&path==="/api/v1/catalog")||((method==="GET"||method==="HEAD")&&download)){
+ if((method==="GET"&&(path==="/api/v1/catalog"||path==="/api/v1/catalog/native"))||((method==="GET"||method==="HEAD")&&download)){
   const credential=auth.startsWith("Bearer ")?auth.slice(7):"";
   if(!isAdmin && (!/^[a-f0-9]{64}$/.test(credential)||!(await db.query("SELECT 1 FROM devices WHERE token_hash=$1 AND revoked_at IS NULL",[digest(credential)])).rowCount))return send(res,401,{error:"unauthorized"});
   if(download){
@@ -49,6 +49,7 @@ try{
     activeTransfers++;try{await pipeline(f.createReadStream({start,end,autoClose:false}),res);finishedTransfers++;}catch(e){failedTransfers++;throw e;}finally{activeTransfers--;}return;
    }finally{await f.close();}
   }
+  if(path==="/api/v1/catalog/native"){const rows=(await db.query("SELECT id,title FROM packages WHERE authorized_at IS NOT NULL ORDER BY created_at DESC,id LIMIT 500")).rows;const payload="MOOBEE1\n"+rows.map(x=>x.id+"\t"+String(x.title).replace(/[^ -~]/g,"?").slice(0,160)+"\n").join("");res.writeHead(200,{"content-type":"text/plain; charset=us-ascii","cache-control":"no-store","x-content-type-options":"nosniff"});res.end(payload);return;}
   return send(res,200,{packages:(await db.query("SELECT id,title,sha256,size_bytes,content_id,metadata,metadata_source FROM packages WHERE authorized_at IS NOT NULL ORDER BY created_at DESC LIMIT 500")).rows});
  }
  if(!isAdmin)return send(res,401,{error:"unauthorized"});
