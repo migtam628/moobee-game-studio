@@ -7,10 +7,10 @@
 namespace moobee {
 // One request at a time. UI reads results only after SDL_WaitThread joins.
 class Session {
- SDL_Thread* thread=nullptr;SDL_atomic_t finished{};
+ SDL_Thread* thread=nullptr;SDL_atomic_t finished{},cancelled{};
  std::string origin,code,path,id;Credentials creds;
  enum class Task{Probe,Pair,Catalog,Artwork,Download};Task task=Task::Probe;
- static int work(void* p);
+ static int work(void* p);static bool shouldCancel(void* p);
 public:
  Reply reply;Artwork artwork;Step step=Step::Failed;uint64_t bytes=0;std::vector<CatalogItem> items;bool ok=false;
  bool busy()const{return thread!=nullptr;}
@@ -19,7 +19,7 @@ public:
  bool beginCatalog(const Credentials& credentials);
  bool beginArtwork(const Credentials& credentials,const std::string& packageId);
  bool beginDownload(const Credentials& credentials,const std::string& packageId,const std::string& root);
- bool poll();void join();~Session(){join();}
+ bool poll();void join();void cancel(){SDL_AtomicSet(&cancelled,1);}bool wasCancelled(){return SDL_AtomicGet(&cancelled)!=0;}~Session(){join();}
  Session()=default;Session(const Session&)=delete;Session& operator=(const Session&)=delete;
 private:bool launch();
 };
