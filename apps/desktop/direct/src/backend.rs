@@ -29,11 +29,11 @@ fn queue_summary() -> Result<Vec<Value>,String> {
 }
 fn valid_id(s:&str)->bool{s.len()==36&&s.bytes().enumerate().all(|(i,c)|if [8,13,18,23].contains(&i){c==b'-'}else{c.is_ascii_digit()||(b'a'..=b'f').contains(&c)})}
 fn control_args(action:String,id:Option<String>)->Result<Vec<String>,String>{
- match action.as_str(){"recover-stale" if id.as_deref()==Some("--confirm")=>Ok(vec![action,id.unwrap()]),"run"|"pause" if id.is_none()=>Ok(vec![action]),"add"|"resume" if id.as_deref().map(valid_id)==Some(true)=>Ok(vec![action,id.unwrap()]),_=>Err("invalid operation".into())}
+ match action.as_str(){"recover-stale" if id.as_deref()==Some("--confirm")=>Ok(vec![action,id.unwrap()]),"run"|"pause" if id.is_none()=>Ok(vec![action]),"add"|"resume" if id.as_deref().map(valid_id)==Some(true)=>Ok(vec![action,id.unwrap()]),"clean-staging-confirmed" if id.as_deref().map(valid_id)==Some(true)=>Ok(vec!["clean-staging".into(),id.unwrap(),"--confirm".into()]),_=>Err("invalid operation".into())}
 }
 fn invoke_cli(node:PathBuf,cli:PathBuf,args:Vec<String>)->Result<(),String>{
  if !node.is_absolute()||!cli.is_absolute()||!node.is_file()||!cli.is_file(){return Err("invalid configured paths".into());}
- let result=std::process::Command::new(node).arg("--experimental-strip-types").arg(cli).args(args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().map_err(|_|"CLI unavailable")?;
+ let result=std::process::Command::new(node).arg("--experimental-strip-types").arg(cli).args(args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(if std::env::args().any(|x|x=="--live-test"){std::process::Stdio::inherit()}else{std::process::Stdio::null()}).status().map_err(|_|"CLI unavailable")?;
  if !result.success(){return Err("operation failed".into());}Ok(())
 }
 fn configured_paths()->Result<(PathBuf,PathBuf),String>{
@@ -62,7 +62,7 @@ mod tests {use super::*;#[test]fn excludes_secrets(){let v=json!([{"id":"0000000
 #[cfg(test)]
 mod invocation_tests{
  use super::*;
- #[test]fn controls_are_allowlisted(){assert!(control_args("run".into(),None).is_ok());assert!(control_args("recover-stale".into(),None).is_err());assert!(control_args("add".into(),Some("../x".into())).is_err());assert!(control_args("sh".into(),None).is_err());}
+ #[test]fn controls_are_allowlisted(){assert!(control_args("run".into(),None).is_ok());assert!(control_args("recover-stale".into(),None).is_err());assert!(control_args("add".into(),Some("../x".into())).is_err());assert!(control_args("sh".into(),None).is_err());assert!(control_args("clean-staging".into(),None).is_err());assert_eq!(control_args("clean-staging-confirmed".into(),Some("00000000-0000-4000-8000-000000000001".into())).unwrap()[2],"--confirm");}
  #[test]fn actual_node_invocation(){
   let node=PathBuf::from(std::env::var_os("MOOBEE_TEST_NODE").expect("CI Node path"));
   let dir=std::env::temp_dir().join(format!("moobee-invoke-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));

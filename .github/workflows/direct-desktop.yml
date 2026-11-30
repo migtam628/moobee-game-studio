@@ -1,7 +1,7 @@
 name: Direct desktop validation
 on:
   pull_request:
-    paths: ['apps/desktop/**', 'tests/desktop-*.test.ts', '.github/workflows/direct-desktop.yml']
+    paths: ['apps/desktop/**', 'apps/transfer/**', 'tests/desktop-live.ts', 'tests/desktop-*.test.ts', '.github/workflows/direct-desktop.yml']
 permissions:
   contents: read
 jobs:
@@ -27,6 +27,7 @@ jobs:
           test -f Cargo.lock
           cargo metadata --locked --format-version 1 > metadata.json
           python -c 'import json; p=json.load(open("metadata.json",encoding="utf-8"))["packages"]; print("PACKAGES",len(p)); assert not any(x["name"]=="chrono" for x in p)'
+          python -c 'import json,collections; p=json.load(open("metadata.json",encoding="utf-8"))["packages"]; print("LICENSE_INVENTORY",collections.Counter(x.get("license") or "UNDECLARED" for x in p)); assert all(x.get("license") or x.get("license_file") for x in p)'
           git diff --exit-code -- Cargo.lock
       - uses: actions/upload-artifact@v4
         with:
@@ -53,8 +54,22 @@ jobs:
           export MOOBEE_QUEUE="$root" MOOBEE_NODE="$(node -p 'process.execPath')" MOOBEE_CLI="$root/fixture.mjs"
           cargo build --locked --manifest-path apps/desktop/direct/Cargo.toml
           timeout 45s xvfb-run -a apps/desktop/direct/target/debug/moobee-desktop-direct --smoke-test
+      - name: Real GUI live transfer acceptance
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          cargo build --locked --manifest-path apps/desktop/direct/Cargo.toml
+          exe=apps/desktop/direct/target/debug/moobee-desktop-direct
+          if [ "$RUNNER_OS" = Windows ]; then exe="$exe.exe"; fi
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a node --experimental-strip-types tests/desktop-live.ts "$exe"
+          else
+            node --experimental-strip-types tests/desktop-live.ts "$exe"
+          fi
   audit:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: cargo install cargo-audit --locked && cargo audit --file apps/desktop/direct/Cargo.lock --deny warnings
+      - run: cargo install cargo-audit --locked
+      - name: Strict audit of committed lock
+        run: cargo audit --file apps/desktop/direct/Cargo.lock --deny warnings

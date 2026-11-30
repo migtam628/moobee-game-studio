@@ -3,8 +3,8 @@
 #include <vector>
 #include <stdint.h>
 namespace moobee {
-// Scheduler-owned ledger. Access only from the scheduler thread, before
-// dispatching work. It deliberately rejects duplicate package hashes.
+// Caller serializes access (native runtime uses a shared mutex). The ledger
+// deliberately rejects duplicate package hashes.
 class Reservations {
  struct Entry {std::string hash;uint64_t remaining;};
  std::vector<Entry> entries;
