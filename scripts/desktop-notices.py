@@ -16,6 +16,12 @@ def collect(metadata: Path, destination: Path):
         root = Path(package["manifest_path"]).resolve().parent
         declared = package.get("license_file")
         candidates = [p for p in root.iterdir() if re.match(r"^(LICENSE|LICENCE|COPYING|COPYRIGHT|NOTICE)([._-]|$)", p.name, re.I)]
+        # Some registry crates keep their license texts in a dedicated subdirectory.
+        for folder in (root / "licenses", root / "LICENSES", root / "license", root / "LICENSE", root / "notices"):
+            if folder.is_dir() and not folder.is_symlink():
+                for p in sorted(folder.iterdir())[:256]:
+                    if p.is_file() and not p.is_symlink():
+                        candidates.append(p)
         if declared:
             candidates.append(root / declared)
         files = []
@@ -28,8 +34,10 @@ def collect(metadata: Path, destination: Path):
             out.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, out)
             files.append(str(relative))
-        result.append({"name":name,"version":version,"source":package.get("source"),"license":package.get("license"),"license_file":declared,"notice_files":files,"needs_manual_review":not files or "MPL-" in (package.get("license") or "") or "Unicode-" in (package.get("license") or "")})
+        result.append({"name":name,"version":version,"source":package.get("source"),"license":package.get("license"),"license_file":declared,"repository":package.get("repository"),"homepage":package.get("homepage"),"notice_files":files,"needs_manual_review":not files or "MPL-" in (package.get("license") or "") or "Unicode-" in (package.get("license") or "")})
     (destination / "inventory.json").write_text(json.dumps(result, indent=2, ensure_ascii=False)+"\n", encoding="utf-8")
+    review = [x for x in result if x["needs_manual_review"]]
+    (destination / "manual-review.json").write_text(json.dumps(review, indent=2, ensure_ascii=False)+"\\n", encoding="utf-8")
     print("NOTICE_INVENTORY",len(result),"PACKAGES_WITH_FILES",sum(bool(x["notice_files"]) for x in result),"MANUAL_REVIEW",sum(x["needs_manual_review"] for x in result))
 
 if __name__ == "__main__":
