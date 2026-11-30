@@ -1,4 +1,9 @@
 #pragma once
+#include <time.h>
+// OpenOrbis bundled libc++ references this POSIX declaration in its headers.
+#if defined(__FreeBSD__)
+extern "C" int nanosleep(const struct timespec*, struct timespec*);
+#endif
 #include <string>
 namespace moobee {
 struct Reply {int status=0;std::string body;};
