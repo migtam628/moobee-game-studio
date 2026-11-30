@@ -1,0 +1,49 @@
+name: Storage and license review
+on:
+  pull_request:
+    paths: ['scripts/windows-queue-acl.ps1', 'scripts/desktop-notices.py', 'apps/desktop/direct/Cargo.lock', '.github/workflows/storage-review.yml']
+permissions:
+  contents: read
+jobs:
+  windows-acl:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test private fixture and reject broad access
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path ([System.IO.Path]::GetTempPath()) ('moo-acl-' + [guid]::NewGuid().ToString())
+          New-Item -ItemType Directory -Path $root | Out-Null
+          try {
+            $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+            $acl = Get-Acl -LiteralPath $root
+            $acl.SetAccessRuleProtection($true,$false)
+            $acl.SetOwner($me)
+            $rule = [System.Security.AccessControl.FileSystemAccessRule]::new($me,'FullControl','ContainerInherit,ObjectInherit','None','Allow')
+            $acl.SetAccessRule($rule)
+            Set-Acl -LiteralPath $root -AclObject $acl
+            Set-Content -LiteralPath (Join-Path $root 'fixture.txt') -Value 'synthetic'
+            & ./scripts/windows-queue-acl.ps1 -Root $root
+            $acl = Get-Acl -LiteralPath $root
+            $everyone = [System.Security.Principal.SecurityIdentifier]::new('S-1-1-0')
+            $rule = [System.Security.AccessControl.FileSystemAccessRule]::new($everyone,'Read','None','None','Allow')
+            $acl.AddAccessRule($rule)
+            Set-Acl -LiteralPath $root -AclObject $acl
+            $rejected = $false
+            try { & ./scripts/windows-queue-acl.ps1 -Root $root } catch { if ($_.Exception.Message -notmatch 'another principal') { throw }; $rejected = $true }
+            if (-not $rejected) { throw 'Broad ACL accepted' }
+            Write-Output 'WINDOWS_ACL_NEGATIVE_TEST_PASS'
+          } finally { Remove-Item -LiteralPath $root -Recurse -Force }
+  notices:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect actual Cargo dependency notices
+        run: |
+          cargo metadata --locked --manifest-path apps/desktop/direct/Cargo.toml --format-version 1 > "$RUNNER_TEMP/metadata.json"
+          python scripts/desktop-notices.py "$RUNNER_TEMP/metadata.json" "$RUNNER_TEMP/desktop-notices"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-notices-review
+          path: ${{ runner.temp }}/desktop-notices
