@@ -52,3 +52,14 @@ test "$(curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$nt/manifest" | sed -
 test "$(curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$nt/chunk/0/$hash" | sha256sum | cut -d' ' -f1)" = "$hash"
 test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ADMIN_TOKEN" "$nt/chunk/128/$hash")" = 409
 test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ADMIN_TOKEN" "$nt/chunk/0/$(printf '%064d' 0)")" = 409
+
+# Manual installation records never invoke the console or an installer.
+inst="$base/installation-requests"
+test "$(curl -s -o /dev/null -w '%{http_code}' "$inst")" = 401
+bad="$(jq -nc --arg p "$pkg" --arg d "$id" '{packageId:$p,deviceId:$d}')"
+test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' -d "$bad" "$inst")" = 404
+code2="$(curl -fsS -X POST -H "Authorization: Bearer $ADMIN_TOKEN" "$base/pairing-codes" | jq -er .code)"
+dev2="$(curl -fsS -X POST -H 'Content-Type: application/json' -d "$(jq -nc --arg code "$code2" '{code:$code,name:"CI manual fixture"}')" "$base/devices/pair" | jq -er .id)"
+request="$(curl -fsS -X POST -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' -d "$(jq -nc --arg p "$pkg" --arg d "$dev2" '{packageId:$p,deviceId:$d}')" "$inst" | jq -er .id)"
+curl -fsS -X POST -H "Authorization: Bearer $ADMIN_TOKEN" "$inst/$request/cancel"
+curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$inst" | jq -e --arg id "$request" '.mode=="manual-only" and any(.requests[]; .id==$id and .status=="cancelled")'
