@@ -13,6 +13,6 @@ struct Reply {int status=0;int platformError=0;int platformErrno=0;const char* s
 bool initializeNetworkOwner();
 void shutdownNetworkOwner();
 bool httpsRequest(const std::string& origin,const std::string& path,const std::string& token,const std::string& post,Reply& reply,CancelCheck cancel=nullptr,void* context=nullptr);
-bool pairDevice(const std::string& origin,const std::string& code,std::string& token);
+bool pairDevice(const std::string& origin,const std::string& code,std::string& token,CancelCheck cancel=nullptr,void* context=nullptr);
 bool catalogRequest(const std::string& origin,const std::string& token,Reply& reply);
 }
