@@ -56,7 +56,9 @@ jobs:
           sha256sum /tmp/oo.tar.gz
           readelf -d apps/ps4/native.elf
           for x in crt1.o libc libkernel libc++ libSceUserService libSceVideoOut libSceAudioOut libScePad libSceSysmodule libSceFreeType libSDL2 libSceNet libSceHttp libSceSsl; do
-            find "$OO_PS4_TOOLCHAIN/lib" -maxdepth 1 -type f \\( -name "$x" -o -name "$x.*" \\) -exec sha256sum {} \\;
+            for lib in "$OO_PS4_TOOLCHAIN/lib/$x" "$OO_PS4_TOOLCHAIN/lib/$x".*; do
+              if [ -f "$lib" ]; then sha256sum "$lib"; fi
+            done
           done
           find "$OO_PS4_TOOLCHAIN" -maxdepth 2 -iname "*license*" -o -iname "*copying*"
   integration:
