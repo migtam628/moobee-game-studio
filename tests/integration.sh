@@ -84,3 +84,11 @@ curl -fsS -X POST -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: appl
 test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $desktop_token" "$nt/chunk/0/$hash")" = 423
 curl -fsS -X POST -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' -d "$(jq '.paused=false' <<< "$pause_payload")" "$progress"
 curl -fsS -H "Authorization: Bearer $desktop_token" "$nt/chunk/0/$hash" | sha256sum | grep -F "$hash"
+
+ack="$nt/ack"
+ack_json="$(jq -nc --arg h "$hash" '{sha256:$h,bytes:128,verified:true}')"
+test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d "$ack_json" "$ack")" = 401
+test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' -d "$ack_json" "$ack")" = 403
+test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $desktop_token" -H 'Content-Type: application/json' -d "$(jq '.bytes=129' <<< "$ack_json")" "$ack")" = 400
+curl -fsS -X POST -H "Authorization: Bearer $desktop_token" -H 'Content-Type: application/json' -d "$ack_json" "$ack"
+curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$progress" | jq -e 'any(.transfers[];.acknowledged_bytes=="128" and .client_verified==true)'
