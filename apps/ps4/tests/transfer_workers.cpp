@@ -3,7 +3,7 @@
 #include <cstdlib>
 #include <unistd.h>
 struct Fake {
- inline static bool remote=false;bool active=false,cancelled=false;moobee::Step step=moobee::Step::Progress;uint64_t bytes=0;
+ inline static bool remote=false;bool active=false,cancelled=false;moobee::Step step=moobee::Step::Progress;uint64_t bytes=0,payloadBytes=256*1024;
  bool busy()const{return active;}bool wasCancelled()const{return cancelled;}
  bool beginDownload(const moobee::Credentials&,const std::string&,const std::string&){active=true;cancelled=false;return true;}
  bool poll(){if(!active)return false;active=false;bytes+=256*1024;step=cancelled||remote?moobee::Step::Paused:moobee::Step::Verified;return true;}
