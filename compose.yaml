@@ -18,6 +18,7 @@ services:
     environment:
       ADMIN_TOKEN: ${ADMIN_TOKEN:?set token}
       DATABASE_URL: postgresql://moobee:${POSTGRES_PASSWORD}@db:5432/moobee
+    volumes: ["catalog:/catalog:ro"]
     depends_on:
       db:
         condition: service_healthy
@@ -38,7 +39,9 @@ services:
     security_opt: ["no-new-privileges:true"]
     mem_limit: 256m
     cpus: 1
-    volumes: ["./library:/library:ro"]
+    volumes: ["./library:/library:ro", "catalog:/catalog"]
+    user: "1000:1000"
     entrypoint: ["node","--experimental-strip-types","services/pkg-inspector/cli.ts"]
 volumes:
   db:
+  catalog:

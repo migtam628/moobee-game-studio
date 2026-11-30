@@ -13,3 +13,19 @@ curl -fsS -H "Authorization: Bearer $token" "$base/catalog"
 test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" "$base/devices")" = 401
 curl -fsS -X POST -H "Authorization: Bearer $ADMIN_TOKEN" "$base/devices/$id/revoke"
 test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" "$base/catalog")" = 401
+
+# Import an inert synthetic header only, never a real commercial package.
+mkdir -p library
+fixture="$(mktemp library/fixture-XXXXXX.pkg)"
+trap 'rm -f "$fixture"' EXIT
+printf '\177CNT' > "$fixture"
+truncate -s 128 "$fixture"
+chmod 644 "$fixture"
+hash="$(sha256sum "$fixture" | cut -d' ' -f1)"
+docker compose --profile inspect run --rm --entrypoint 'node' inspector --experimental-strip-types services/pkg-inspector/ingest.ts --authorized "$(basename "$fixture")" "CI synthetic fixture" "Generated inert bytes"
+pkg="$(curl -fsS -X POST -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' -d "$(jq -nc --arg hash "$hash" '{sha256:$hash}')" "$base/packages/import" | jq -er .id)"
+url="$base/packages/$pkg/download"
+test "$(curl -s -o /dev/null -w '%{http_code}' "$url")" = 401
+test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Range: bytes=128-' "$url")" = 416
+test "$(curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Range: bytes=0-3' "$url" | xxd -p)" = 7f434e54
+test "$(curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$url" | sha256sum | cut -d' ' -f1)" = "$hash"

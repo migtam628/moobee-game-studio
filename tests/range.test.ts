@@ -1,0 +1,3 @@
+import {test} from "node:test";import assert from "node:assert/strict";import {byteRange} from "../apps/api/range.ts";
+test("single ranges and suffix",()=>{assert.deepEqual(byteRange("bytes=2-4",10),{start:2,end:4});assert.deepEqual(byteRange("bytes=8-",10),{start:8,end:9});assert.deepEqual(byteRange("bytes=-30",10),{start:0,end:9});assert.equal(byteRange(undefined,10),null);assert.deepEqual(byteRange("bytes=1-20",10),{start:1,end:9});});
+test("invalid ranges",()=>{for(const v of ["bytes=10-","bytes=5-4","bytes=-0","bytes=1-2,4-5","bytes=9007199254740992-","items=1-2"])assert.throws(()=>byteRange(v,10));});

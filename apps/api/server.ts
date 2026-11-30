@@ -2,31 +2,60 @@ import {createServer, type IncomingMessage, type ServerResponse} from "node:http
 import {randomUUID} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import pg from "pg";
+import {pipeline} from "node:stream/promises";
+import {byteRange} from "./range.ts";
+import {manifest,openPackage,validHash} from "./catalog.ts";
+const root=process.env.CATALOG_ROOT??"/catalog";
+let pairingWindow=Date.now(),pairingAttempts=0;
 import {digest,token,equal,validName} from "./security.ts";
 const admin=process.env.ADMIN_TOKEN??"";
 if(!/^[a-f0-9]{64}$/.test(admin)) throw Error("ADMIN_TOKEN must be 64 random hex characters");
 const db=new pg.Pool({connectionString:process.env.DATABASE_URL});
 await db.query(await readFile(new URL("../../infrastructure/migrations/001.sql",import.meta.url),"utf8"));
+await db.query(await readFile(new URL("../../infrastructure/migrations/002.sql",import.meta.url),"utf8"));
 function send(res:ServerResponse,status:number,data:unknown){res.writeHead(status,{"content-type":"application/json","cache-control":"no-store","x-content-type-options":"nosniff"});res.end(JSON.stringify(data));}
-async function body(req:IncomingMessage){let size=0;const parts:Buffer[]=[];for await(const b of req){size+=b.length;if(size>4096)throw Error("body too large");parts.push(b);}return JSON.parse(Buffer.concat(parts).toString());}
+async function body(req:IncomingMessage){let size=0;const parts:Buffer[]=[];for await(const b of req){size+=b.length;if(size>4096)throw Error("body too large");parts.push(b);}const data=JSON.parse(Buffer.concat(parts).toString());if(!data||typeof data!=="object"||Array.isArray(data))throw new SyntaxError("invalid object");return data;}
 const server=createServer(async(req,res)=>{
 try{
  const path=new URL(req.url??"/","http://localhost").pathname,method=req.method;
  const auth=req.headers.authorization??"",isAdmin=equal(auth,"Bearer "+admin);
  if(method==="GET"&&path==="/api/v1/health"){await db.query("SELECT 1");return send(res,200,{status:"ok"});}
  if(method==="POST"&&path==="/api/v1/devices/pair"){
+  if(Date.now()-pairingWindow>=60000){pairingWindow=Date.now();pairingAttempts=0;}
+  if(++pairingAttempts>60)return send(res,429,{error:"pairing rate limit"});
   const {code,name}=await body(req);
   if(typeof code!=="string"||!/^[a-f0-9]{64}$/.test(code)||!validName(name))return send(res,400,{error:"invalid pairing input"});
   const secret=token(),id=randomUUID();
   const q=await db.query("WITH consumed AS (DELETE FROM pairing_codes WHERE digest=$1 AND expires_at>now() RETURNING digest) INSERT INTO devices(id,name,token_hash) SELECT $2,$3,$4 FROM consumed RETURNING id",[digest(code),id,name.trim(),digest(secret)]);
   return q.rowCount?send(res,201,{id,token:secret}):send(res,403,{error:"invalid or expired code"});
  }
- if(method==="GET"&&path==="/api/v1/catalog"){
+ const download=path.match(/^\/api\/v1\/packages\/([a-f0-9-]{36})\/download$/);
+ if((method==="GET"&&path==="/api/v1/catalog")||((method==="GET"||method==="HEAD")&&download)){
   const credential=auth.startsWith("Bearer ")?auth.slice(7):"";
   if(!isAdmin && (!/^[a-f0-9]{64}$/.test(credential)||!(await db.query("SELECT 1 FROM devices WHERE token_hash=$1 AND revoked_at IS NULL",[digest(credential)])).rowCount))return send(res,401,{error:"unauthorized"});
-  return send(res,200,{packages:(await db.query("SELECT id,title,sha256,size_bytes FROM packages ORDER BY created_at DESC LIMIT 500")).rows});
+  if(download){
+   const p=(await db.query("SELECT sha256,size_bytes FROM packages WHERE id::text=$1 AND authorized_at IS NOT NULL",[download[1]])).rows[0];
+   if(!p)return send(res,404,{error:"not found"});
+   const size=Number(p.size_bytes),etag='"'+p.sha256+'"';
+   const f=await openPackage(root,p.sha256,size);
+   try{
+    let range=null;try{range=byteRange(req.headers["if-range"]&&req.headers["if-range"]!==etag?undefined:req.headers.range,size);}catch{res.writeHead(416,{"content-range":"bytes */"+size,"accept-ranges":"bytes","etag":etag});res.end();return;}
+    const start=range?.start??0,end=range?.end??size-1;
+    const headers:Record<string,string|number>={"content-type":"application/octet-stream","content-length":end-start+1,"accept-ranges":"bytes","etag":etag,"cache-control":"private, no-store","x-content-type-options":"nosniff"};
+    if(range)headers["content-range"]="bytes "+start+"-"+end+"/"+size;
+    res.writeHead(range?206:200,headers);
+    if(method==="HEAD"){res.end();return;}
+    await pipeline(f.createReadStream({start,end,autoClose:false}),res);return;
+   }finally{await f.close();}
+  }
+  return send(res,200,{packages:(await db.query("SELECT id,title,sha256,size_bytes,content_id,metadata,metadata_source FROM packages WHERE authorized_at IS NOT NULL ORDER BY created_at DESC LIMIT 500")).rows});
  }
  if(!isAdmin)return send(res,401,{error:"unauthorized"});
+ if(method==="POST"&&path==="/api/v1/packages/import"){
+  const {sha256}=await body(req);if(!validHash(sha256))return send(res,400,{error:"invalid hash"});
+  let m;try{m=await manifest(root,sha256);}catch{return send(res,400,{error:"invalid or missing authorized manifest"});}
+  const q=await db.query("INSERT INTO packages(id,title,sha256,size_bytes,content_id,provenance,authorized_at,metadata,metadata_source) VALUES($1,$2,$3,$4,$5,$6,now(),$7,$8) ON CONFLICT(sha256) DO UPDATE SET title=excluded.title,content_id=excluded.content_id,provenance=excluded.provenance,authorized_at=now(),metadata=excluded.metadata,metadata_source=excluded.metadata_source RETURNING id",[randomUUID(),m.title,sha256,m.sizeBytes,m.contentId,m.provenance,JSON.stringify(m.metadata),m.metadataSource]);return send(res,201,{id:q.rows[0].id});
+ }
  if(method==="POST"&&path==="/api/v1/pairing-codes"){
   const code=token();await db.query("DELETE FROM pairing_codes WHERE expires_at<=now()");
   await db.query("INSERT INTO pairing_codes VALUES($1,now()+interval '5 minutes')",[digest(code)]);

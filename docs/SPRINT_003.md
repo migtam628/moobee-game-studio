@@ -1,0 +1,2 @@
+# Sprint 003 scope
+PR #1 remains the integration branch. No merge until checks pass. Prior run 46358592429: Docker integration and native-host pass; web tests (7/7) and build pass but audit fails on Vite; target compile fails on usleep. Pin Vite 6.4.6 per audit and replace sleep with SDL_Delay. Add bounded plaintext SFO parser (standalone, not encrypted package extraction) and host serial durable queue. No retail decryption, public commercial feeds or installation bypass. Native networking, physical acceptance and full PKG table extraction remain outstanding.
