@@ -31,7 +31,7 @@ int main(){
   SDL_SetRenderDrawColor(renderer,16,23,34,255);SDL_RenderClear(renderer);
   for(int i=0;i<4;++i){SDL_Rect tile{72+i*290,240,260,180};bool active=i==static_cast<int>(nav.page);SDL_SetRenderDrawColor(renderer,active?245:42,active?191:58,active?67:76,255);SDL_RenderFillRect(renderer,&tile);}
   SDL_RenderPresent(renderer);
-  usleep(16000);
+  SDL_Delay(16);
  }
  SDL_DestroyRenderer(renderer);SDL_DestroyWindow(win);SDL_Quit();
  scePadClose(handle);
