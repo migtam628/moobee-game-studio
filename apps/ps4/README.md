@@ -1,0 +1,2 @@
+# Native input proof of concept
+Host test: make test. OpenOrbis v0.5.4/LLVM 18: set OO_PS4_TOOLCHAIN to the extracted SDK root and run make native-object. This gate compiles only a native object, not an installable application. The entry point polls the standard controller and switches navigation state, logging to stdout. Graphics, linking, packaging, network pairing and physical acceptance are future gates. Firmware 11.52 has not been tested. No jailbreak payload or proprietary SDK is bundled.

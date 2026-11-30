@@ -1,0 +1,56 @@
+name: Sprint CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  web-api:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --audit-level=high
+  native-host:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: make -C apps/ps4 test
+  native-target:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y clang-18
+      - name: Download OpenOrbis SDK
+        run: |
+          mkdir -p /tmp/oo
+          curl -fsSL --retry 3 https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz -o /tmp/oo.tar.gz
+          tar -xzf /tmp/oo.tar.gz -C /tmp/oo
+          header="$(find /tmp/oo -path '*/include/orbis/Pad.h' -print -quit)"
+          test -n "$header"
+          echo "OO_PS4_TOOLCHAIN=${header%/include/orbis/Pad.h}" >> "$GITHUB_ENV"
+      - run: make -C apps/ps4 native-object
+  integration:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start stack and test pairing
+        run: |
+          export ADMIN_TOKEN="$(openssl rand -hex 32)"
+          export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+          docker compose up -d --build
+          bash tests/integration.sh
+      - if: always()
+        run: docker compose logs --no-color
+      - if: always()
+        run: docker compose down -v
+        env:
+          ADMIN_TOKEN: cleanup-only
+          POSTGRES_PASSWORD: cleanup-only
