@@ -11,6 +11,7 @@
 #define MOOBEE_EXPERIMENTAL_PAIRING 0
 #endif
 namespace {
+const char* tr(bool es,const char* en,const char* spanish){return es?spanish:en;}
 void text(SDL_Renderer* r,const std::string& s,int x,int y,int scale=3,size_t cap=65){
  for(size_t k=0;k<s.size()&&k<cap;++k){auto rows=moobee::glyph(s[k]);for(int row=0;row<7;++row)for(int col=0;col<5;++col)if(rows[row]&(1<<(4-col))){SDL_Rect d{x+int(k)*6*scale+col*scale,y+row*scale,scale,scale};SDL_RenderFillRect(r,&d);}}
 }
@@ -55,6 +56,9 @@ int main(){
     if(pressed&ORBIS_PAD_BUTTON_SQUARE)e.erase();
     if(pressed&ORBIS_PAD_BUTTON_TRIANGLE)editCode=!editCode;
     if(pressed&ORBIS_PAD_BUTTON_UP)spanish=!spanish;
+#if MOOBEE_EXPERIMENTAL_PAIRING
+    if(pressed&ORBIS_PAD_BUTTON_R2){downloading=false;creds.token.clear();code.value.clear();session.items.clear();status=moobee::forgetCredentials(path)?"CREDENTIALS REMOVED":"CREDENTIAL REMOVE FAILED";}
+#endif
     if(pressed&ORBIS_PAD_BUTTON_DOWN){
      if(editCode){
 #if MOOBEE_EXPERIMENTAL_PAIRING
@@ -65,9 +69,9 @@ int main(){
      }else if(moobee::validOrigin(origin.value)&&session.beginProbe(origin.value))pending=Pending::Probe;else status="INVALID SERVER";
     }
    }else if(nav.page==moobee::Page::Library){
-    if(pressed&ORBIS_PAD_BUTTON_TRIANGLE){search=!search;selected=0;}
+    if(pressed&ORBIS_PAD_BUTTON_TRIANGLE){search=!search;selected=0;if(cover){SDL_DestroyTexture(cover);cover=nullptr;}}
     if(search){if(pressed&ORBIS_PAD_BUTTON_LEFT)query.prev();if(pressed&ORBIS_PAD_BUTTON_RIGHT)query.next();if(pressed&ORBIS_PAD_BUTTON_CROSS){query.append();selected=0;}if(pressed&ORBIS_PAD_BUTTON_SQUARE){query.erase();selected=0;}}
-    else {if(pressed&ORBIS_PAD_BUTTON_UP&&selected>0)selected--;if(pressed&ORBIS_PAD_BUTTON_DOWN)selected++;if(pressed&ORBIS_PAD_BUTTON_CROSS){detail=!detail;if(cover){SDL_DestroyTexture(cover);cover=nullptr;}}
+    else {if(pressed&ORBIS_PAD_BUTTON_UP&&selected>0){selected--;if(cover){SDL_DestroyTexture(cover);cover=nullptr;}}if(pressed&ORBIS_PAD_BUTTON_DOWN){selected++;if(cover){SDL_DestroyTexture(cover);cover=nullptr;}}if(pressed&ORBIS_PAD_BUTTON_CROSS){detail=!detail;if(cover){SDL_DestroyTexture(cover);cover=nullptr;}}
 #if MOOBEE_EXPERIMENTAL_PAIRING
      if(pressed&ORBIS_PAD_BUTTON_SQUARE&&!creds.token.empty()){auto matches=moobee::searchCatalog(session.items,query.value);if(detail&&selected<matches.size()){if(session.beginArtwork(creds,matches[selected].id))pending=Pending::Artwork;}else if(session.beginCatalog(creds)){pending=Pending::Catalog;selected=0;}}
      if(pressed&ORBIS_PAD_BUTTON_R2&&!creds.token.empty()&&!session.busy()){auto matches=moobee::searchCatalog(session.items,query.value);if(selected<matches.size()){downloadId=matches[selected].id;downloading=true;}}
@@ -82,10 +86,10 @@ int main(){
   const char* en[]={"HOME","LIBRARY","DOWNLOADS","SETTINGS"};const char* es[]={"INICIO","BIBLIOTECA","DESCARGAS","AJUSTES"};
   for(int i=0;i<4;++i){SDL_Rect tile{20+i*315,24,300,70};bool active=i==static_cast<int>(nav.page);SDL_SetRenderDrawColor(renderer,active?245:42,active?191:58,active?67:76,255);SDL_RenderFillRect(renderer,&tile);SDL_SetRenderDrawColor(renderer,active?16:225,active?23:230,active?34:240,255);text(renderer,spanish?es[i]:en[i],tile.x+12,tile.y+22,3);}
   SDL_SetRenderDrawColor(renderer,225,230,240,255);
-  if(nav.page==moobee::Page::Settings){text(renderer,spanish?"SERVIDOR HTTPS":"HTTPS SERVER",40,130);text(renderer,origin.value.substr(origin.value.size()>65?origin.value.size()-65:0),40,175);text(renderer,spanish?"CODIGO DE VINCULACION":"PAIRING CODE",40,230);text(renderer,std::string(code.value.size(),'*'),40,270);text(renderer,std::string("CHAR: ")+(editCode?code.current():origin.current()),40,320);text(renderer,"LEFT RIGHT: CHAR  X: ADD  SQUARE: DELETE",40,390,2);text(renderer,"TRIANGLE: FIELD  DOWN: SUBMIT  UP: EN/ES",40,425,2);}
-  else if(nav.page==moobee::Page::Library&&!session.busy()){auto items=moobee::searchCatalog(session.items,query.value);if(items.empty())selected=0;else if(selected>=items.size())selected=items.size()-1;text(renderer,std::string(spanish?"BUSCAR: ":"SEARCH: ")+query.value,40,130,2);if(search)text(renderer,std::string("CHAR: ")+query.current(),40,165,2);if(detail&&!items.empty()){text(renderer,items[selected].title,40,230);text(renderer,items[selected].id,40,285,2);if(cover){SDL_Rect dst{850,200,256,256};SDL_RenderCopy(renderer,cover,nullptr,&dst);}text(renderer,"SQUARE: ARTWORK  R2: DOWNLOAD  L2: PAUSE",40,345,2);}else{size_t start=selected>6?selected-6:0;for(size_t i=start;i<items.size()&&i<start+8;++i){SDL_SetRenderDrawColor(renderer,i==selected?245:225,i==selected?191:230,i==selected?67:240,255);text(renderer,items[i].title,40,210+int(i-start)*43,3);}}}
-  else if(nav.page==moobee::Page::Downloads)text(renderer,spanish?"MOTOR NATIVO PENDIENTE":"NATIVE TRANSFER PENDING",40,180);
-  SDL_SetRenderDrawColor(renderer,225,230,240,255);text(renderer,session.busy()?(spanish?"CONECTANDO":"CONNECTING"):status,40,615,2);text(renderer,"L1/R1: PAGE  OPTIONS: EXIT",40,660,2);
+  if(nav.page==moobee::Page::Settings){text(renderer,spanish?"SERVIDOR HTTPS":"HTTPS SERVER",40,130);text(renderer,origin.value.substr(origin.value.size()>65?origin.value.size()-65:0),40,175);text(renderer,spanish?"CODIGO DE VINCULACION":"PAIRING CODE",40,230);text(renderer,std::string(code.value.size(),'*'),40,270);text(renderer,std::string(tr(spanish,"CHAR: ","LETRA: "))+(editCode?code.current():origin.current()),40,320);text(renderer,tr(spanish,"LEFT RIGHT: CHAR  X: ADD  SQUARE: DELETE","IZQ DER: LETRA  X: AGREGAR  CUADRADO: BORRAR"),40,390,2);text(renderer,tr(spanish,"TRIANGLE: FIELD  DOWN: SUBMIT  UP: EN/ES","TRIANGULO: CAMPO  ABAJO: ENVIAR  ARRIBA: EN/ES"),40,425,2);text(renderer,tr(spanish,"R2: FORGET CREDENTIALS","R2: BORRAR CREDENCIALES"),40,460,2);}
+  else if(nav.page==moobee::Page::Library&&!session.busy()){auto items=moobee::searchCatalog(session.items,query.value);if(items.empty())selected=0;else if(selected>=items.size())selected=items.size()-1;text(renderer,std::string(spanish?"BUSCAR: ":"SEARCH: ")+query.value,40,130,2);if(search)text(renderer,std::string(tr(spanish,"CHAR: ","LETRA: "))+query.current(),40,165,2);if(detail&&!items.empty()){text(renderer,items[selected].title,40,230);text(renderer,items[selected].id,40,285,2);if(cover){SDL_Rect dst{850,200,256,256};SDL_RenderCopy(renderer,cover,nullptr,&dst);}text(renderer,tr(spanish,"SQUARE: ARTWORK  R2: DOWNLOAD  L2: PAUSE","CUADRADO: IMAGEN  R2: DESCARGAR  L2: PAUSAR"),40,345,2);}else{size_t start=selected>6?selected-6:0;for(size_t i=start;i<items.size()&&i<start+8;++i){SDL_SetRenderDrawColor(renderer,i==selected?245:225,i==selected?191:230,i==selected?67:240,255);text(renderer,items[i].title,40,210+int(i-start)*43,3);}}}
+  else if(nav.page==moobee::Page::Downloads)text(renderer,tr(spanish,"ONE RESUMABLE TRANSFER - L2: PAUSE","UNA TRANSFERENCIA REANUDABLE - L2: PAUSAR"),40,180);
+  SDL_SetRenderDrawColor(renderer,225,230,240,255);text(renderer,session.busy()?(spanish?"CONECTANDO":"CONNECTING"):status,40,615,2);text(renderer,tr(spanish,"L1/R1: PAGE  OPTIONS: EXIT","L1/R1: PAGINA  OPTIONS: SALIR"),40,660,2);
   SDL_RenderPresent(renderer);SDL_Delay(16);
  }
  session.join();if(cover)SDL_DestroyTexture(cover);SDL_DestroyRenderer(renderer);SDL_DestroyWindow(win);SDL_Quit();scePadClose(handle);return 0;
