@@ -11,7 +11,7 @@ bool Session::beginHandoff(const Credentials& credentials,const std::string& pac
 bool Session::shouldCancel(void* p){return static_cast<Session*>(p)->wasCancelled();}
 int Session::work(void* p){auto& s=*static_cast<Session*>(p);switch(s.task){
  case Task::Probe:s.ok=httpsRequest(s.origin,"/api/v1/health","","",s.reply,shouldCancel,&s);break;
- case Task::Pair:s.ok=pairAndSave(s.path,s.origin,s.code);s.code.clear();break;
+ case Task::Pair:s.ok=pairAndSave(s.path,s.origin,s.code,shouldCancel,&s);s.code.clear();break;
  case Task::Catalog:s.items.clear();s.ok=httpsRequest(s.creds.origin,"/api/v1/catalog/native/v3",s.creds.token,"",s.reply,shouldCancel,&s)&&parseCatalog(s.reply.body,s.items);s.creds.token.clear();break;
  case Task::Artwork:s.artwork=Artwork{};s.ok=httpsRequest(s.creds.origin,"/api/v1/packages/"+s.id+"/artwork/rgba",s.creds.token,"",s.reply,shouldCancel,&s)&&parseArtwork(s.reply.body,s.artwork);s.creds.token.clear();break;
  case Task::Handoff:{Stage stage;s.ok=httpsRequest(s.creds.origin,"/api/v1/native-transfer/"+s.id+"/manifest",s.creds.token,"",s.reply,shouldCancel,&s)&&nativeManifest(s.reply.body,s.path,stage)&&!s.wasCancelled()&&manualHandoff(stage,true,s.handoffPath,shouldCancel,&s);s.creds.token.clear();break;}
