@@ -9,6 +9,7 @@
 #include "navigation.hpp"
 #include "labels.hpp"
 #include "utf8.hpp"
+#include "unicode_font.hpp"
 #include "protocol.hpp"
 #include <orbis/Pad.h>
 #include <orbis/UserService.h>
@@ -22,9 +23,10 @@
 #define MOOBEE_EXPERIMENTAL_PAIRING 0
 #endif
 namespace {
+moobee::UnicodeFont unicodeFont;
 const char* tr(bool es,const char* en,const char* spanish){return es?spanish:en;}
 void text(SDL_Renderer* r,const std::string& s,int x,int y,int scale=3,size_t cap=65){
- size_t pos=0;for(size_t k=0;pos<s.size()&&k<cap;++k){uint32_t cp;if(!moobee::nextUtf8(s,pos,cp))break;auto rows=moobee::glyph(moobee::latinBase(cp));if(cp==0xd1||cp==0xf1){SDL_Rect a{x+int(k)*6*scale+scale,y-scale,3*scale,scale};SDL_RenderFillRect(r,&a);}else if(cp==0xdc||cp==0xfc){SDL_Rect a{x+int(k)*6*scale+scale,y-scale,scale,scale},b{x+int(k)*6*scale+3*scale,y-scale,scale,scale};SDL_RenderFillRect(r,&a);SDL_RenderFillRect(r,&b);}else {auto a=moobee::accentRows(cp);for(int row=0;row<2;++row)for(int col=0;col<5;++col)if(a[row]&(1<<(4-col))){SDL_Rect dot{x+int(k)*6*scale+col*scale,y+(row-2)*scale,scale,scale};SDL_RenderFillRect(r,&dot);}if(cp==0xc7||cp==0xe7){SDL_Rect dot{x+int(k)*6*scale+2*scale,y+7*scale,2*scale,scale};SDL_RenderFillRect(r,&dot);}}for(int row=0;row<7;++row)for(int col=0;col<5;++col)if(rows[row]&(1<<(4-col))){SDL_Rect d{x+int(k)*6*scale+col*scale,y+row*scale,scale,scale};SDL_RenderFillRect(r,&d);}}
+ size_t pos=0;int cursor=x;const int limit=x+int(cap)*6*scale;while(pos<s.size()&&cursor+6*scale<=limit){uint32_t cp;if(!moobee::nextUtf8(s,pos,cp))break;const int cell=cursor;cursor+=6*scale;if(moobee::latinBase(cp)=='?'&&cp!='?'){if(const auto* g=unicodeFont.find(cp)){const int width=int(g->width)*scale/2,height=8*scale;if(cell+width+scale>limit)break;for(unsigned row=0;row<16;++row)for(unsigned col=0;col<g->width;++col)if(g->rows[row]&(1u<<(g->width-1-col))){SDL_Rect d{cell+int(col)*width/int(g->width),y+int(row)*height/16,((int(col)+1)*width/int(g->width))-int(col)*width/int(g->width),((int(row)+1)*height/16)-int(row)*height/16};if(d.w&&d.h)SDL_RenderFillRect(r,&d);}cursor=cell+width+scale;continue;}}auto rows=moobee::glyph(moobee::latinBase(cp));if(cp==0xd1||cp==0xf1){SDL_Rect a{cell+scale,y-scale,3*scale,scale};SDL_RenderFillRect(r,&a);}else if(cp==0xdc||cp==0xfc){SDL_Rect a{cell+scale,y-scale,scale,scale},b{cell+3*scale,y-scale,scale,scale};SDL_RenderFillRect(r,&a);SDL_RenderFillRect(r,&b);}else {auto a=moobee::accentRows(cp);for(int row=0;row<2;++row)for(int col=0;col<5;++col)if(a[row]&(1<<(4-col))){SDL_Rect dot{cell+col*scale,y+(row-2)*scale,scale,scale};SDL_RenderFillRect(r,&dot);}if(cp==0xc7||cp==0xe7){SDL_Rect dot{cell+2*scale,y+7*scale,2*scale,scale};SDL_RenderFillRect(r,&dot);}}for(int row=0;row<7;++row)for(int col=0;col<5;++col)if(rows[row]&(1<<(4-col))){SDL_Rect d{cell+col*scale,y+row*scale,scale,scale};SDL_RenderFillRect(r,&d);}}
 }
 }
 int main(){
@@ -35,6 +37,8 @@ int main(){
  SDL_Window* win=SDL_CreateWindow("MooBee Game Studio",0,0,1280,720,SDL_WINDOW_SHOWN);
  SDL_Renderer* renderer=win?SDL_CreateRenderer(win,-1,SDL_RENDERER_SOFTWARE):nullptr;
  if(!renderer){if(win)SDL_DestroyWindow(win);SDL_Quit();scePadClose(handle);return 4;}
+ // Optional separately provisioned OFL-licensed Unifont HEX data, no bundled font.
+ unicodeFont.loadFile("/data/moobee-game-studio/unifont.hex");
  if(!moobee::initializeNetworkOwner()){SDL_DestroyRenderer(renderer);SDL_DestroyWindow(win);SDL_Quit();scePadClose(handle);return 5;}
  if(!moobee::initializeTransferReservations()){moobee::shutdownNetworkOwner();SDL_DestroyRenderer(renderer);SDL_DestroyWindow(win);SDL_Quit();scePadClose(handle);return 6;}
  moobee::Navigation nav;moobee::Session session;moobee::Credentials creds;moobee::TransferWorkers<moobee::Session,MOOBEE_EXPERIMENTAL_CONCURRENT?2:1> workers;
