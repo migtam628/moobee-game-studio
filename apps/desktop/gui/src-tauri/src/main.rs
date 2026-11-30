@@ -33,6 +33,16 @@ async fn queue_control(action:String,id:Option<String>)->Result<(),String>{
  let args=match action.as_str(){"run"|"pause" if id.is_none()=>vec![action],"add"|"resume" if id.as_deref().map(valid_id)==Some(true)=>vec![action,id.unwrap()],_=>return Err("invalid operation".into())};
  tauri::async_runtime::spawn_blocking(move||{let node=std::env::var_os("MOOBEE_NODE").map(PathBuf::from).ok_or("node path not configured")?;let cli=std::env::var_os("MOOBEE_CLI").map(PathBuf::from).ok_or("CLI path not configured")?;if !node.is_absolute()||!cli.is_absolute()||!node.is_file()||!cli.is_file(){return Err("invalid configured paths".into());}let result=std::process::Command::new(node).arg("--experimental-strip-types").arg(cli).args(args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().map_err(|_|"CLI unavailable")?;if !result.success(){return Err("operation failed".into());}Ok(())}).await.map_err(|_|"worker failed")?
 }
-fn main(){tauri::Builder::default().invoke_handler(tauri::generate_handler![queue_summary,queue_control]).run(tauri::generate_context!()).expect("desktop runtime failed");}
+#[tauri::command]
+async fn queue_writer_status()->Result<String,String>{
+ tauri::async_runtime::spawn_blocking(move||{
+ let node=std::env::var_os("MOOBEE_NODE").map(PathBuf::from).ok_or("node path not configured")?;
+ let cli=std::env::var_os("MOOBEE_CLI").map(PathBuf::from).ok_or("CLI path not configured")?;
+ if !node.is_absolute()||!cli.is_absolute()||!node.is_file()||!cli.is_file(){return Err("invalid configured paths".into());}
+ let out=std::process::Command::new(node).arg("--experimental-strip-types").arg(cli).arg("writer-status").stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().map_err(|_|"CLI unavailable")?;
+ if !out.status.success()||out.stdout.len()>32{return Err("status unavailable".into());}let status=String::from_utf8(out.stdout).map_err(|_|"invalid status")?;let status=status.trim();if !["active","absent","stale","unknown"].contains(&status){return Err("invalid status".into());}Ok(status.to_string())
+ }).await.map_err(|_|"worker failed")?
+}
+fn main(){tauri::Builder::default().invoke_handler(tauri::generate_handler![queue_summary,queue_control,queue_writer_status]).run(tauri::generate_context!()).expect("desktop runtime failed");}
 #[cfg(test)]
 mod tests {use super::*;#[test]fn excludes_secrets(){let v=json!([{"id":"00000000-0000-4000-8000-000000000001","status":"queued","job":{"size":128,"url":"https://private.example","token":"secret"}}]);let x=summarize(v).unwrap();assert!(x[0].get("token").is_none());assert!(x[0].get("job").is_none());}}
