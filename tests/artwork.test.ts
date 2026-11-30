@@ -1,0 +1,5 @@
+import {test} from "node:test";import assert from "node:assert/strict";import {deflateSync} from "node:zlib";import {decodeArtwork} from "../services/pkg-inspector/artwork.ts";
+function crc(b:Buffer){let c=0xffffffff;for(const v of b){c^=v;for(let k=0;k<8;k++)c=(c>>>1)^((c&1)?0xedb88320:0);}return (c^0xffffffff)>>>0;}
+function chunk(k:string,d:Buffer){const b=Buffer.alloc(12+d.length);b.writeUInt32BE(d.length);b.write(k,4);d.copy(b,8);b.writeUInt32BE(crc(b.subarray(4,8+d.length)),8+d.length);return b;}
+function png(scan:Buffer){const h=Buffer.alloc(13);h.writeUInt32BE(1);h.writeUInt32BE(1,4);h[8]=8;h[9]=6;return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk("IHDR",h),chunk("IDAT",deflateSync(scan)),chunk("IEND",Buffer.alloc(0))]);}
+test("bounded RGBA conversion, CRC and inflate limits",()=>{const p=png(Buffer.from([0,10,20,30,255]));assert.deepEqual(decodeArtwork(p),Buffer.from([0,0,0,1,0,0,0,1,10,20,30,255]));const bad=Buffer.from(p);bad[29]^=1;assert.throws(()=>decodeArtwork(bad));assert.throws(()=>decodeArtwork(png(Buffer.alloc(10000))));assert.throws(()=>decodeArtwork(png(Buffer.from([5,0,0,0,0]))));});
