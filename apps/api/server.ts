@@ -6,6 +6,7 @@ import {pipeline} from "node:stream/promises";
 import {decodeArtwork} from "../../services/pkg-inspector/artwork.ts";
 import {embeddedIcon} from "../../services/pkg-inspector/entries.ts";
 import {validUuid,requestInstall,listInstalls,updateInstall} from "./installation.ts";
+import {getProgress,recordChunk,listProgress,setPaused} from "./native-progress.ts";
 import {startResponse,finishResponse,recentResponses} from "./transfer-history.ts";
 import {byteRange} from "./range.ts";
 import {manifest,openPackage,validHash} from "./catalog.ts";
@@ -20,6 +21,7 @@ await db.query(await readFile(new URL("../../infrastructure/migrations/001.sql",
 await db.query(await readFile(new URL("../../infrastructure/migrations/002.sql",import.meta.url),"utf8"));
 await db.query(await readFile(new URL("../../infrastructure/migrations/003.sql",import.meta.url),"utf8"));
 await db.query(await readFile(new URL("../../infrastructure/migrations/004.sql",import.meta.url),"utf8"));
+await db.query(await readFile(new URL("../../infrastructure/migrations/005.sql",import.meta.url),"utf8"));
 function send(res:ServerResponse,status:number,data:unknown){res.writeHead(status,{"content-type":"application/json","cache-control":"no-store","x-content-type-options":"nosniff"});res.end(JSON.stringify(data));}
 async function body(req:IncomingMessage){let size=0;const parts:Buffer[]=[];for await(const b of req){size+=b.length;if(size>4096)throw Error("body too large");parts.push(b);}const data=JSON.parse(Buffer.concat(parts).toString());if(!data||typeof data!=="object"||Array.isArray(data))throw new SyntaxError("invalid object");return data;}
 const server=createServer(async(req,res)=>{
@@ -46,10 +48,12 @@ try{
   if(nativeTransfer){
    const p=(await db.query("SELECT sha256,size_bytes FROM packages WHERE id::text=$1 AND authorized_at IS NOT NULL",[nativeTransfer[1]])).rows[0];if(!p)return send(res,404,{error:"not found"});
    const size=Number(p.size_bytes);if(!Number.isSafeInteger(size)||size<=0)return send(res,422,{error:"invalid package size"});
+   if(device){const progress=await getProgress(db,device.id,nativeTransfer[1],p.sha256);if(progress.paused&&nativeTransfer[2]!=="manifest")return send(res,423,{error:"transfer paused by administrator"});}
    if(nativeTransfer[2]==="manifest"){res.writeHead(200,{"content-type":"text/plain","cache-control":"no-store"});res.end("MOOBEE-DL1\n"+size+"\n"+p.sha256+"\n");return;}
    const offset=Number(nativeTransfer[3]);if(!Number.isSafeInteger(offset)||offset<0||offset>=size||nativeTransfer[4]!==p.sha256)return send(res,409,{error:"manifest changed or invalid offset"});
    const count=Math.min(256*1024,size-offset),bytes=Buffer.alloc(count),f=await openPackage(root,p.sha256,size);
    try{let n=0;while(n<count){const x=await f.read(bytes,n,count-n,offset+n);if(!x.bytesRead)throw Error("short package read");n+=x.bytesRead;}
+    if(device)await recordChunk(db,device.id,nativeTransfer[1],p.sha256,offset+count,count);
     res.writeHead(200,{"content-type":"application/octet-stream","content-length":count,"cache-control":"private, no-store","x-content-type-options":"nosniff"});res.end(bytes);return;
    }finally{await f.close();}
   }
@@ -74,6 +78,8 @@ try{
   return send(res,200,{packages:(await db.query("SELECT id,title,sha256,size_bytes,content_id,metadata,metadata_source FROM packages WHERE authorized_at IS NOT NULL ORDER BY created_at DESC LIMIT 500")).rows});
  }
  if(!isAdmin)return send(res,401,{error:"unauthorized"});
+ if(method==="GET"&&path==="/api/v1/native-progress")return send(res,200,{transfers:await listProgress(db),scope:"server chunk preparation, not confirmed receipt"});
+ if(method==="POST"&&path==="/api/v1/native-progress"){const {deviceId,packageId,paused}=await body(req);if(!validUuid(deviceId)||!validUuid(packageId)||typeof paused!=="boolean")return send(res,400,{error:"invalid progress control"});const ok=await setPaused(db,deviceId,packageId,paused);return send(res,ok?200:404,{updated:ok});}
  if(method==="GET"&&path==="/api/v1/storage"){const space=await statfs(root,{bigint:true});const totals=(await db.query("SELECT count(*)::text AS count,coalesce(sum(size_bytes),0)::text AS bytes FROM packages WHERE authorized_at IS NOT NULL")).rows[0];return send(res,200,{totalBytes:String(space.blocks*space.bsize),availableBytes:String(space.bavail*space.bsize),catalogBytes:totals.bytes,packageCount:totals.count});}
  if(method==="GET"&&path==="/api/v1/installation-requests")return send(res,200,{requests:await listInstalls(db),mode:"manual-only"});
  if(method==="POST"&&path==="/api/v1/installation-requests"){const {packageId,deviceId}=await body(req);if(!validUuid(packageId)||!validUuid(deviceId))return send(res,400,{error:"invalid identifier"});const request=await requestInstall(db,packageId,deviceId);return send(res,request?201:404,request??{error:"authorized package or active device not found"});}

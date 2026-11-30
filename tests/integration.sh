@@ -69,3 +69,18 @@ code3="$(curl -fsS -X POST -H "Authorization: Bearer $ADMIN_TOKEN" "$base/pairin
 desktop_token="$(curl -fsS -X POST -H 'Content-Type: application/json' -d "$(jq -nc --arg code "$code3" '{code:$code,name:"CI desktop fixture"}')" "$base/devices/pair" | jq -er .token)"
 docker compose exec -T -e MOOBEE_ORIGIN=http://127.0.0.1:3000 -e MOOBEE_TOKEN="$desktop_token" -e MOOBEE_QUEUE=/tmp/moobee-ci-desktop api node --experimental-strip-types apps/desktop/cli.ts add "$pkg"
 docker compose exec -T -e MOOBEE_ORIGIN=http://127.0.0.1:3000 -e MOOBEE_TOKEN="$desktop_token" -e MOOBEE_QUEUE=/tmp/moobee-ci-desktop api node --experimental-strip-types apps/desktop/cli.ts run | jq -e 'length==1 and .[0].status=="done"'
+
+# Native progress is per active device, with admin-only pause/resume.
+progress="$base/native-progress"
+test "$(curl -s -o /dev/null -w '%{http_code}' "$progress")" = 401
+curl -fsS -H "Authorization: Bearer $desktop_token" "$nt/manifest" >/dev/null
+curl -fsS -H "Authorization: Bearer $desktop_token" "$nt/chunk/0/$hash" >/dev/null
+progress_json="$(curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$progress")"
+progress_device="$(jq -er --arg pkg "$pkg" '.transfers[]|select(.package_id==$pkg)|.device_id' <<< "$progress_json")"
+jq -e '.transfers[0].last_chunk_end=="128" and .transfers[0].served_bytes=="128"' <<< "$progress_json"
+pause_payload="$(jq -nc --arg d "$progress_device" --arg p "$pkg" '{deviceId:$d,packageId:$p,paused:true}')"
+test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $desktop_token" -H 'Content-Type: application/json' -d "$pause_payload" "$progress")" = 401
+curl -fsS -X POST -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' -d "$pause_payload" "$progress"
+test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $desktop_token" "$nt/chunk/0/$hash")" = 423
+curl -fsS -X POST -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' -d "$(jq '.paused=false' <<< "$pause_payload")" "$progress"
+curl -fsS -H "Authorization: Bearer $desktop_token" "$nt/chunk/0/$hash" | sha256sum | grep -F "$hash"
