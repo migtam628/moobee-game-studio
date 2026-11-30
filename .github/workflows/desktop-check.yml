@@ -22,7 +22,7 @@ jobs:
         run: |
           if ! test -f Cargo.lock; then cargo generate-lockfile; fi
           cargo metadata --locked --format-version 1 > metadata.json
-          python -c 'import json,collections; x=json.load(open("metadata.json")); print(collections.Counter(p.get("license") for p in x["packages"]))'
+          python -c 'import json,collections; x=json.load(open("metadata.json",encoding="utf-8")); print(collections.Counter(p.get("license") for p in x["packages"]))'
           echo LOCK_BEGIN
           cat Cargo.lock
           echo LOCK_END
