@@ -22,7 +22,7 @@ struct Context {
 }
 bool httpsRequest(const std::string& origin,const std::string& path,const std::string& token,const std::string& post,Reply& reply,CancelCheck cancel,void* context){
  reply=Reply{};auto stopped=[&](){if(cancel&&cancel(context)){reply.stage="cancelled";reply.body.clear();return true;}return false;};if(stopped())return false;
- if(!validOrigin(origin)||(path!="/api/v1/devices/pair"&&path!="/api/v1/health"&&path!="/api/v1/catalog"&&path!="/api/v1/catalog/native"&&!extraPath(path))||(!token.empty()&&!hexToken(token))||post.size()>1024)return false;
+ if(!validOrigin(origin)||(path!="/api/v1/devices/pair"&&path!="/api/v1/health"&&path!="/api/v1/catalog"&&path!="/api/v1/catalog/native"&&path!="/api/v1/catalog/native/v2"&&!extraPath(path))||(!token.empty()&&!hexToken(token))||post.size()>1024)return false;
  if(path=="/api/v1/health"&&(!post.empty()||!token.empty()))return false;
  const bool ack=path.compare(0,24,"/api/v1/native-transfer/")==0&&path.size()==24+36+4&&path.substr(path.size()-4)=="/ack";
  if(ack&&(post.empty()||token.empty()))return false;
