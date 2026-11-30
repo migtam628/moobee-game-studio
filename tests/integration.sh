@@ -105,3 +105,6 @@ test "$revision" = 2
 test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $desktop_token" -H 'Content-Type: application/json' -d '{"revision":1}' "$ctl")" = 409
 curl -fsS -X POST -H "Authorization: Bearer $desktop_token" -H 'Content-Type: application/json' -d '{"revision":2}' "$ctl"
 curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$progress" | jq -e 'any(.transfers[];.command_revision=="2" and .command_seen=="2")'
+
+test "$(curl -s -o /dev/null -w '%{http_code}' "$base/catalog/native/v3")" = 401
+curl -fsS -H "Authorization: Bearer $desktop_token" "$base/catalog/native/v3" | grep -F "MOOBEE3"
