@@ -1,5 +1,6 @@
 #include "session.hpp"
 #include "jobs.hpp"
+#include "prefs.hpp"
 #include "pacing.hpp"
 #include "art_cache.hpp"
 #include "editor.hpp"
@@ -34,15 +35,16 @@ int main(){
  const std::string dir="/data/moobee-game-studio",path=dir+"/credentials",downloadRoot=dir+"/downloads";std::string downloadId;bool downloading=false;moobee::NativeJobs jobs(downloadRoot,"");bool queueReady=false;uint32_t nextChunk=0,chunkStarted=0,rate=1024;uint64_t previousBytes=0;size_t jobSelected=0;SDL_Texture* cover=nullptr;moobee::ArtCache cache;std::string artId;std::string status="OFFLINE",confirmId,handoffPath;
  enum class Pending{None,Probe,Pair,Catalog,Artwork,Download,Handoff};Pending pending=Pending::None;
 #if MOOBEE_EXPERIMENTAL_PAIRING
- mkdir(dir.c_str(),0700);mkdir(downloadRoot.c_str(),0700);if(moobee::loadCredentials(path,creds)){origin.value=creds.origin;jobs=moobee::NativeJobs(downloadRoot,creds.origin);queueReady=jobs.load();}
+ mkdir(dir.c_str(),0700);mkdir(downloadRoot.c_str(),0700);if(moobee::loadCredentials(path,creds)){origin.value=creds.origin;jobs=moobee::NativeJobs(downloadRoot,creds.origin);queueReady=jobs.load();moobee::Preferences p;if(moobee::loadPreferences(dir,creds.origin,p)){spanish=p.spanish;rate=p.rate;favorites=p.favorites;}}
 #endif
+ auto savePrefs=[&](){if(!creds.token.empty()&&!moobee::savePreferences(dir,creds.origin,{spanish,rate,favorites}))status="PREFERENCES SAVE FAILED";};
  auto visible=[&](){return moobee::browseCatalog(session.items,query.value,sortTitle,favorites,onlyFavorites,category);};
  unsigned previous=0;
  while(nav.running){
   if(session.poll()){
    status=session.ok?"OK":"FAILED";
    if(pending==Pending::Probe){status=session.ok?"TLS PROBE OK":"TLS PROBE FAILED";if(!session.ok){char err[96];snprintf(err,sizeof(err),"%s %d / %d",session.reply.stage,session.reply.platformError,session.reply.platformErrno);status=err;}}
-   if(pending==Pending::Pair&&session.ok){cache.clear();favorites.clear();category.clear();onlyFavorites=false;session.items.clear();if(cover){SDL_DestroyTexture(cover);cover=nullptr;}if(!moobee::loadCredentials(path,creds))status="CREDENTIAL READ FAILED";else{jobs=moobee::NativeJobs(downloadRoot,creds.origin);queueReady=jobs.load();if(!queueReady)status="QUEUE LOAD FAILED";}}
+   if(pending==Pending::Pair&&session.ok){cache.clear();favorites.clear();category.clear();onlyFavorites=false;session.items.clear();if(cover){SDL_DestroyTexture(cover);cover=nullptr;}if(!moobee::loadCredentials(path,creds))status="CREDENTIAL READ FAILED";else{jobs=moobee::NativeJobs(downloadRoot,creds.origin);queueReady=jobs.load();moobee::Preferences p;if(moobee::loadPreferences(dir,creds.origin,p)){spanish=p.spanish;rate=p.rate;favorites=p.favorites;}if(!queueReady)status="QUEUE LOAD FAILED";}}
    if(pending==Pending::Artwork){if(cover){SDL_DestroyTexture(cover);cover=nullptr;}if(session.ok){cache.put(artId,session.artwork);cover=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_ABGR8888,SDL_TEXTUREACCESS_STATIC,session.artwork.width,session.artwork.height);if(cover&&SDL_UpdateTexture(cover,nullptr,session.artwork.rgba.data(),session.artwork.width*4)!=0){SDL_DestroyTexture(cover);cover=nullptr;}}}
    if(pending==Pending::Download){char progress[80];snprintf(progress,sizeof(progress),"BYTES: %llu",static_cast<unsigned long long>(session.bytes));status=session.step==moobee::Step::Verified?"VERIFIED - MANUAL INSTALL ONLY":session.ok?progress:"TRANSFER FAILED";if(queueReady){auto state=session.step==moobee::Step::Verified?moobee::JobState::Verified:(session.wasCancelled()||session.step==moobee::Step::Paused)?moobee::JobState::Paused:(session.step==moobee::Step::Failed||session.step==moobee::Step::Retryable)?moobee::JobState::Failed:downloading?moobee::JobState::Running:moobee::JobState::Paused;if(!jobs.change(downloadId,state,session.bytes)){queueReady=false;downloading=false;status="QUEUE SAVE FAILED";}}uint32_t delay=moobee::pacingDelay(session.bytes>=previousBytes?session.bytes-previousBytes:0,rate,SDL_GetTicks()-chunkStarted);
    if(session.step!=moobee::Step::Progress){if(session.step==moobee::Step::Retryable&&downloading&&queueReady&&!session.wasCancelled()){unsigned attempts=0;for(const auto& j:jobs.list())if(j.id==downloadId)attempts=j.attempts;if(jobs.retry(downloadId)){delay=moobee::retryDelay(attempts);status="RETRY WAIT";}else downloading=false;}else if(session.step!=moobee::Step::Verified)downloading=false;downloadId.clear();}nextChunk=SDL_GetTicks()+delay;}
@@ -62,8 +64,8 @@ int main(){
     if(pressed&ORBIS_PAD_BUTTON_CROSS)e.append();
     if(pressed&ORBIS_PAD_BUTTON_SQUARE)e.erase();
     if(pressed&ORBIS_PAD_BUTTON_TRIANGLE)editCode=!editCode;
-    if(pressed&ORBIS_PAD_BUTTON_UP)spanish=!spanish;
-    if(pressed&ORBIS_PAD_BUTTON_L3)rate=rate==0?256:rate==256?1024:rate==1024?4096:0;
+    if(pressed&ORBIS_PAD_BUTTON_UP){spanish=!spanish;savePrefs();}
+    if(pressed&ORBIS_PAD_BUTTON_L3){rate=rate==0?256:rate==256?1024:rate==1024?4096:0;savePrefs();}
 #if MOOBEE_EXPERIMENTAL_PAIRING
     if(pressed&ORBIS_PAD_BUTTON_R2){downloading=false;creds.token.clear();queueReady=false;downloadId.clear();cache.clear();if(cover){SDL_DestroyTexture(cover);cover=nullptr;}code.value.clear();favorites.clear();category.clear();onlyFavorites=false;session.items.clear();status=moobee::forgetCredentials(path)?"CREDENTIALS REMOVED":"CREDENTIAL REMOVE FAILED";}
 #endif
@@ -80,7 +82,7 @@ int main(){
     if((pressed&ORBIS_PAD_BUTTON_TRIANGLE)&&(pressed&ORBIS_PAD_BUTTON_L2)){onlyFavorites=!onlyFavorites;selected=0;detail=false;}else if(pressed&ORBIS_PAD_BUTTON_TRIANGLE){search=!search;selected=0;if(cover){SDL_DestroyTexture(cover);cover=nullptr;}}
     if(search){if(pressed&ORBIS_PAD_BUTTON_LEFT)query.prev();if(pressed&ORBIS_PAD_BUTTON_RIGHT)query.next();if(pressed&ORBIS_PAD_BUTTON_CROSS){query.append();selected=0;}if(pressed&ORBIS_PAD_BUTTON_SQUARE){query.erase();selected=0;}}
     else {if(pressed&ORBIS_PAD_BUTTON_R3){sortTitle=!sortTitle;selected=0;detail=false;if(cover){SDL_DestroyTexture(cover);cover=nullptr;}}
-     if(pressed&ORBIS_PAD_BUTTON_L3){auto v=visible();if(detail&&selected<v.size()){auto it=std::find(favorites.begin(),favorites.end(),v[selected].id);if(it==favorites.end())favorites.push_back(v[selected].id);else favorites.erase(it);}else{std::vector<std::string> cats{""};for(const auto& item:session.items)if(!item.category.empty()&&std::find(cats.begin(),cats.end(),item.category)==cats.end())cats.push_back(item.category);auto it=std::find(cats.begin(),cats.end(),category);category=it!=cats.end()&&it+1!=cats.end()?*(it+1):"";selected=0;}if(cover){SDL_DestroyTexture(cover);cover=nullptr;}}
+     if(pressed&ORBIS_PAD_BUTTON_L3){auto v=visible();if(detail&&selected<v.size()){auto it=std::find(favorites.begin(),favorites.end(),v[selected].id);if(it==favorites.end())favorites.push_back(v[selected].id);else favorites.erase(it);savePrefs();}else{std::vector<std::string> cats{""};for(const auto& item:session.items)if(!item.category.empty()&&std::find(cats.begin(),cats.end(),item.category)==cats.end())cats.push_back(item.category);auto it=std::find(cats.begin(),cats.end(),category);category=it!=cats.end()&&it+1!=cats.end()?*(it+1):"";selected=0;}if(cover){SDL_DestroyTexture(cover);cover=nullptr;}}
      if(!detail&&(pressed&ORBIS_PAD_BUTTON_LEFT)&&selected>0)selected--;if(!detail&&(pressed&ORBIS_PAD_BUTTON_RIGHT))selected++;if(pressed&ORBIS_PAD_BUTTON_UP&&selected>0){selected=selected>=3?selected-3:0;if(cover){SDL_DestroyTexture(cover);cover=nullptr;}}if(pressed&ORBIS_PAD_BUTTON_DOWN){selected+=3;if(cover){SDL_DestroyTexture(cover);cover=nullptr;}}if(pressed&ORBIS_PAD_BUTTON_CROSS){detail=!detail;if(cover){SDL_DestroyTexture(cover);cover=nullptr;}}
 #if MOOBEE_EXPERIMENTAL_PAIRING
      if(pressed&ORBIS_PAD_BUTTON_SQUARE&&!creds.token.empty()){auto matches=visible();if(detail&&selected<matches.size()){artId=matches[selected].id;moobee::Artwork cached;if(cache.get(artId,cached)){if(cover)SDL_DestroyTexture(cover);cover=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_ABGR8888,SDL_TEXTUREACCESS_STATIC,cached.width,cached.height);if(cover&&SDL_UpdateTexture(cover,nullptr,cached.rgba.data(),cached.width*4)!=0){SDL_DestroyTexture(cover);cover=nullptr;}}else if(session.beginArtwork(creds,artId))pending=Pending::Artwork;}else if(session.beginCatalog(creds)){cache.clear();if(cover){SDL_DestroyTexture(cover);cover=nullptr;}pending=Pending::Catalog;selected=0;}}
