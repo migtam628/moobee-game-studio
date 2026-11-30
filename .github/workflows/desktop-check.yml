@@ -1,0 +1,85 @@
+name: Desktop compile check
+on:
+  pull_request:
+    paths: ['apps/desktop/gui/**', '.github/workflows/desktop-check.yml']
+permissions:
+  contents: read
+jobs:
+  desktop-check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --experimental-strip-types --test tests/desktop-coordination.test.ts tests/desktop-process.test.ts
+      - run: node --check apps/desktop/gui/frontend/app.js
+      - name: Resolve dependency review inputs
+        shell: bash
+        working-directory: apps/desktop/gui/src-tauri
+        run: |
+          test -f Cargo.lock
+          cargo metadata --locked --format-version 1 > metadata.json
+          python -c 'import json,collections; x=json.load(open("metadata.json",encoding="utf-8")); print(collections.Counter(p.get("license") for p in x["packages"]))'
+          cargo tree --locked --target all -i chrono -e features || true
+          cargo tree --locked -i serde_with -e features
+          git diff --exit-code -- Cargo.lock
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-lock-review-${{ matrix.os }}
+          path: |
+            apps/desktop/gui/src-tauri/Cargo.lock
+            apps/desktop/gui/src-tauri/metadata.json
+      - run: cargo check --locked --manifest-path apps/desktop/gui/src-tauri/Cargo.toml
+      - name: Run Rust command invocation tests
+        shell: bash
+        run: |
+          export MOOBEE_TEST_NODE="$(node -p 'process.execPath')"
+          cargo test --locked --manifest-path apps/desktop/gui/src-tauri/Cargo.toml
+  rust-audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo install cargo-audit --locked && cargo audit --file apps/desktop/gui/src-tauri/Cargo.lock --deny warnings
+  upstream-resolution:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve legitimate upstream candidates without altering committed lockfile
+        shell: bash
+        run: |
+          cp -r apps/desktop/gui/src-tauri "$RUNNER_TEMP/moo-candidate"
+          cd "$RUNNER_TEMP/moo-candidate"
+          cargo update -p serde_with -p tauri-utils
+          cargo tree --locked --target all -i chrono -e features || true
+          cargo install cargo-audit --locked
+          cargo audit --file Cargo.lock --deny warnings
+  direct-webview-candidate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Audit isolated direct Wry and Tao dependency candidate
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/moo-direct/src"
+          cd "$RUNNER_TEMP/moo-direct"
+          printf '[package]\nname="moo-direct-candidate"\nversion="0.1.0"\nedition="2021"\nlicense="MIT"\n[dependencies]\nwry="=0.58.2"\ntao="=0.38.0"\n' > Cargo.toml
+          printf 'fn main() {}\n' > src/main.rs
+          cargo generate-lockfile
+          cargo metadata --locked --format-version 1 > metadata.json
+          python -c 'import json,collections; p=json.load(open("metadata.json",encoding="utf-8"))["packages"]; print("CANDIDATE_PACKAGES",len(p)); print("CHRONO_COUNT",sum(x["name"]=="chrono" for x in p)); print(collections.Counter(x.get("license") for x in p))'
+          cargo install cargo-audit --locked
+          cargo audit --file Cargo.lock --deny warnings
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-webview-candidate-review
+          path: |
+            ${{ runner.temp }}/moo-direct/Cargo.lock
+            ${{ runner.temp }}/moo-direct/metadata.json
