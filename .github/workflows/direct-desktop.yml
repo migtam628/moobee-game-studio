@@ -27,6 +27,7 @@ jobs:
           test -f Cargo.lock
           cargo metadata --locked --format-version 1 > metadata.json
           python -c 'import json; p=json.load(open("metadata.json",encoding="utf-8"))["packages"]; print("PACKAGES",len(p)); assert not any(x["name"]=="chrono" for x in p)'
+          python -c 'import json,collections; p=json.load(open("metadata.json",encoding="utf-8"))["packages"]; print("LICENSE_INVENTORY",collections.Counter(x.get("license") or "UNDECLARED" for x in p)); assert all(x.get("license") or x.get("license_file") for x in p)'
           git diff --exit-code -- Cargo.lock
       - uses: actions/upload-artifact@v4
         with:
