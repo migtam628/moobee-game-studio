@@ -2,6 +2,10 @@
 #include <stdint.h>
 namespace moobee {
 // Original 5x7 glyphs for the four navigation labels. No external font assets.
+inline const uint8_t* accentRows(uint32_t cp){
+ static const uint8_t none[2]={0,0},acute[2]={2,4},grave[2]={8,4},circumflex[2]={4,10},tilde[2]={9,18},diaeresis[2]={10,0},ring[2]={4,10};
+ switch(cp){case 0xc1:case 0xe1:case 0xc9:case 0xe9:case 0xcd:case 0xed:case 0xd3:case 0xf3:case 0xda:case 0xfa:case 0xdd:case 0xfd:return acute;case 0xc0:case 0xe0:case 0xc8:case 0xe8:case 0xcc:case 0xec:case 0xd2:case 0xf2:case 0xd9:case 0xf9:return grave;case 0xc2:case 0xe2:case 0xca:case 0xea:case 0xce:case 0xee:case 0xd4:case 0xf4:case 0xdb:case 0xfb:return circumflex;case 0xc3:case 0xe3:case 0xd5:case 0xf5:return tilde;case 0xc4:case 0xe4:case 0xcb:case 0xeb:case 0xcf:case 0xef:case 0xd6:case 0xf6:case 0xff:return diaeresis;case 0xc5:case 0xe5:return ring;default:return none;}
+}
 inline const uint8_t* glyph(char c){
  static const uint8_t blank[7]={0,0,0,0,0,0,0};
  static const uint8_t a[7]={14,17,17,31,17,17,17},b[7]={30,17,17,30,17,17,30},d[7]={30,17,17,17,17,17,30},e[7]={31,16,16,30,16,16,31},g[7]={14,17,16,23,17,17,14},h[7]={17,17,17,31,17,17,17},i[7]={31,4,4,4,4,4,31},l[7]={16,16,16,16,16,16,31},m[7]={17,27,21,21,17,17,17},n[7]={17,25,21,19,17,17,17},o[7]={14,17,17,17,17,17,14},r[7]={30,17,17,30,20,18,17},s[7]={15,16,16,14,1,1,30},t[7]={31,4,4,4,4,4,4},w[7]={17,17,17,21,21,27,17},y[7]={17,17,10,4,4,4,4};
