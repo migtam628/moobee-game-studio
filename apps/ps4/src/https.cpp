@@ -18,8 +18,8 @@ struct Context {
 }
 bool httpsRequest(const std::string& origin,const std::string& path,const std::string& token,const std::string& post,Reply& reply){
  reply=Reply{};
- if(!validOrigin(origin)||(path!="/api/v1/devices/pair"&&path!="/api/v1/catalog")||(!token.empty()&&!hexToken(token))||post.size()>1024)return false;
- if((path=="/api/v1/devices/pair"&&(post.empty()||!token.empty()))||(path=="/api/v1/catalog"&&(!post.empty()||token.empty())))return false;
+ if(!validOrigin(origin)||(path!="/api/v1/devices/pair"&&path!="/api/v1/catalog"&&path!="/api/v1/catalog/native")||(!token.empty()&&!hexToken(token))||post.size()>1024)return false;
+ if((path=="/api/v1/devices/pair"&&(post.empty()||!token.empty()))||(path!="/api/v1/devices/pair"&&(!post.empty()||token.empty())))return false;
  Context c;if(sceNetInit()<0)return false;c.net=true;
  c.pool=sceNetPoolCreate("moobee",256*1024,0);if(c.pool<0)return false;
  c.ssl=sceSslInit(256*1024);if(c.ssl<0)return false;
