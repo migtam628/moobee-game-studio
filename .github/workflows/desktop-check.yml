@@ -20,17 +20,17 @@ jobs:
         shell: bash
         working-directory: apps/desktop/gui/src-tauri
         run: |
-          if ! test -f Cargo.lock; then cargo generate-lockfile; fi
+          test -f Cargo.lock
           cargo metadata --locked --format-version 1 > metadata.json
           python -c 'import json,collections; x=json.load(open("metadata.json",encoding="utf-8")); print(collections.Counter(p.get("license") for p in x["packages"]))'
-          echo LOCK_BEGIN
-          cat Cargo.lock
-          echo LOCK_END
+          git diff --exit-code -- Cargo.lock
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-lock-review-${{ matrix.os }}
           path: |
             apps/desktop/gui/src-tauri/Cargo.lock
             apps/desktop/gui/src-tauri/metadata.json
+      - if: runner.os == 'Linux'
+        run: cargo install cargo-audit --locked && cargo audit --file apps/desktop/gui/src-tauri/Cargo.lock --deny warnings
       - run: cargo check --locked --manifest-path apps/desktop/gui/src-tauri/Cargo.toml
       - run: cargo test --locked --manifest-path apps/desktop/gui/src-tauri/Cargo.toml
