@@ -44,3 +44,11 @@ test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ADMIN_
 
 test "$(curl -s -o /dev/null -w '%{http_code}' "$base/transfers/history")" = 401
 curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$base/transfers/history" | jq -e '[.responses[]|select(.status=="completed")]|length>=2'
+
+# Native chunk endpoint: same trusted package hash and bounded offset.
+nt="$base/native-transfer/$pkg"
+test "$(curl -s -o /dev/null -w '%{http_code}' "$nt/manifest")" = 401
+test "$(curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$nt/manifest" | sed -n '3p')" = "$hash"
+test "$(curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$nt/chunk/0/$hash" | sha256sum | cut -d' ' -f1)" = "$hash"
+test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ADMIN_TOKEN" "$nt/chunk/128/$hash")" = 409
+test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ADMIN_TOKEN" "$nt/chunk/0/$(printf '%064d' 0)")" = 409
