@@ -16,7 +16,7 @@ export async function download(job:Job,token:string,dest:string,signal?:AbortSig
  const part=dest+".part",state=dest+".json",etag='"'+job.sha256+'"';
  const expected=JSON.stringify(job);
  // Recover a file finalized before queue state was committed; never overwrite existing output.
- try{const st=await lstat(dest);if(!st.isFile()||st.size!==job.size||await fileHash(dest)!==job.sha256)throw Error("destination conflict");await syncDirectory(dirname(dest));await rm(part,{force:true});await rm(state,{force:true});await syncDirectory(dirname(dest));return;}catch(e){if((e as NodeJS.ErrnoException).code!=="ENOENT")throw e;}
+ try{const st=await lstat(dest);if(!st.isFile()||st.size!==job.size||await fileHash(dest,signal)!==job.sha256)throw Error("destination conflict");await cleanupVerifiedStaging(job,dest,signal);return;}catch(e){if((e as NodeJS.ErrnoException).code!=="ENOENT")throw e;}
  let old="";try{old=await readFile(state,"utf8");}catch(e){if((e as NodeJS.ErrnoException).code!=="ENOENT")throw e;}
  if(old!==expected){await rm(part,{force:true});await writeFile(state,expected,{mode:0o600});}
  let offset=0;try{offset=(await stat(part)).size;}catch(e){if((e as NodeJS.ErrnoException).code!=="ENOENT")throw e;}
@@ -42,4 +42,11 @@ export async function download(job:Job,token:string,dest:string,signal?:AbortSig
  await link(part,dest);await syncDirectory(dirname(dest));await rm(part,{force:true});await rm(state,{force:true});await syncDirectory(dirname(dest));
 }
 
-async function fileHash(path:string){const h=createHash("sha256");for await(const chunk of createReadStream(path))h.update(chunk);return h.digest("hex");}
+async function fileHash(path:string,signal?:AbortSignal){const h=createHash("sha256");for await(const chunk of createReadStream(path)){signal?.throwIfAborted();h.update(chunk);}signal?.throwIfAborted();return h.digest("hex");}
+// Internal recovery only: preserve distinct partial files and mismatched sidecars.
+async function cleanupVerifiedStaging(job:Job,dest:string,signal?:AbortSignal){
+ signal?.throwIfAborted();await syncDirectory(dirname(dest));const done=await lstat(dest,{bigint:true});
+ try{const part=await lstat(dest+".part",{bigint:true});if(part.isFile()&&part.dev===done.dev&&part.ino===done.ino&&part.ino!==0n)await rm(dest+".part");}catch(e){if((e as NodeJS.ErrnoException).code!=="ENOENT")throw e;}
+ try{const st=await lstat(dest+".json");if(st.isFile()&&st.size<=4096&&await readFile(dest+".json","utf8")===JSON.stringify(job))await rm(dest+".json");}catch(e){if((e as NodeJS.ErrnoException).code!=="ENOENT")throw e;}
+ await syncDirectory(dirname(dest));
+}
