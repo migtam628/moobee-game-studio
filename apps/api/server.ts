@@ -6,7 +6,8 @@ import {pipeline} from "node:stream/promises";
 import {decodeArtwork} from "../../services/pkg-inspector/artwork.ts";
 import {embeddedIcon} from "../../services/pkg-inspector/entries.ts";
 import {validUuid,requestInstall,listInstalls,updateInstall} from "./installation.ts";
-import {getProgress,recordChunk,listProgress,setPaused} from "./native-progress.ts";
+import {validAck} from "./ack.ts";
+import {getProgress,recordChunk,listProgress,setPaused,acknowledge} from "./native-progress.ts";
 import {startResponse,finishResponse,recentResponses} from "./transfer-history.ts";
 import {byteRange} from "./range.ts";
 import {manifest,openPackage,validHash} from "./catalog.ts";
@@ -22,6 +23,7 @@ await db.query(await readFile(new URL("../../infrastructure/migrations/002.sql",
 await db.query(await readFile(new URL("../../infrastructure/migrations/003.sql",import.meta.url),"utf8"));
 await db.query(await readFile(new URL("../../infrastructure/migrations/004.sql",import.meta.url),"utf8"));
 await db.query(await readFile(new URL("../../infrastructure/migrations/005.sql",import.meta.url),"utf8"));
+await db.query(await readFile(new URL("../../infrastructure/migrations/006.sql",import.meta.url),"utf8"));
 function send(res:ServerResponse,status:number,data:unknown){res.writeHead(status,{"content-type":"application/json","cache-control":"no-store","x-content-type-options":"nosniff"});res.end(JSON.stringify(data));}
 async function body(req:IncomingMessage){let size=0;const parts:Buffer[]=[];for await(const b of req){size+=b.length;if(size>4096)throw Error("body too large");parts.push(b);}const data=JSON.parse(Buffer.concat(parts).toString());if(!data||typeof data!=="object"||Array.isArray(data))throw new SyntaxError("invalid object");return data;}
 const server=createServer(async(req,res)=>{
@@ -38,13 +40,20 @@ try{
   const q=await db.query("WITH consumed AS (DELETE FROM pairing_codes WHERE digest=$1 AND expires_at>now() RETURNING digest) INSERT INTO devices(id,name,token_hash) SELECT $2,$3,$4 FROM consumed RETURNING id",[digest(code),id,name.trim(),digest(secret)]);
   return q.rowCount?send(res,201,{id,token:secret}):send(res,403,{error:"invalid or expired code"});
  }
+ const nativeAck=path.match(/^\/api\/v1\/native-transfer\/([a-f0-9-]{36})\/ack$/);
  const nativeTransfer=path.match(/^\/api\/v1\/native-transfer\/([a-f0-9-]{36})\/(manifest|chunk\/([0-9]{1,16})\/([a-f0-9]{64}))$/);
  const artwork=path.match(/^\/api\/v1\/packages\/([a-f0-9-]{36})\/artwork(?:\/(rgba))?$/);
  const download=path.match(/^\/api\/v1\/packages\/([a-f0-9-]{36})\/download$/);
- if((method==="GET"&&(path==="/api/v1/catalog"||path==="/api/v1/catalog/native"))||((method==="GET"||method==="HEAD")&&download)||(method==="GET"&&(artwork||nativeTransfer))){
+ if((method==="GET"&&(path==="/api/v1/catalog"||path==="/api/v1/catalog/native"))||((method==="GET"||method==="HEAD")&&download)||(method==="GET"&&(artwork||nativeTransfer))||(method==="POST"&&nativeAck)){
   const credential=auth.startsWith("Bearer ")?auth.slice(7):"";
   const device=isAdmin?null:(/^[a-f0-9]{64}$/.test(credential)?(await db.query("SELECT id FROM devices WHERE token_hash=$1 AND revoked_at IS NULL",[digest(credential)])).rows[0]:null);
   if(!isAdmin&&!device)return send(res,401,{error:"unauthorized"});
+  if(nativeAck){
+   if(!device||!validUuid(nativeAck[1]))return send(res,403,{error:"active device required"});
+   const p=(await db.query("SELECT sha256,size_bytes FROM packages WHERE id::text=$1 AND authorized_at IS NOT NULL",[nativeAck[1]])).rows[0];if(!p)return send(res,404,{error:"not found"});
+   const data=await body(req);if(!validAck(data,Number(p.size_bytes),p.sha256))return send(res,400,{error:"invalid acknowledgement"});
+   return send(res,await acknowledge(db,device.id,nativeAck[1],p.sha256,data.bytes,data.verified)?200:409,{scope:"device reported local bytes"});
+  }
   if(nativeTransfer){
    const p=(await db.query("SELECT sha256,size_bytes FROM packages WHERE id::text=$1 AND authorized_at IS NOT NULL",[nativeTransfer[1]])).rows[0];if(!p)return send(res,404,{error:"not found"});
    const size=Number(p.size_bytes);if(!Number.isSafeInteger(size)||size<=0)return send(res,422,{error:"invalid package size"});
@@ -78,7 +87,7 @@ try{
   return send(res,200,{packages:(await db.query("SELECT id,title,sha256,size_bytes,content_id,metadata,metadata_source FROM packages WHERE authorized_at IS NOT NULL ORDER BY created_at DESC LIMIT 500")).rows});
  }
  if(!isAdmin)return send(res,401,{error:"unauthorized"});
- if(method==="GET"&&path==="/api/v1/native-progress")return send(res,200,{transfers:await listProgress(db),scope:"server chunk preparation, not confirmed receipt"});
+ if(method==="GET"&&path==="/api/v1/native-progress")return send(res,200,{transfers:await listProgress(db),scope:"prepared bytes and self-reported device acknowledgements, not independent proof"});
  if(method==="POST"&&path==="/api/v1/native-progress"){const {deviceId,packageId,paused}=await body(req);if(!validUuid(deviceId)||!validUuid(packageId)||typeof paused!=="boolean")return send(res,400,{error:"invalid progress control"});const ok=await setPaused(db,deviceId,packageId,paused);return send(res,ok?200:404,{updated:ok});}
  if(method==="GET"&&path==="/api/v1/storage"){const space=await statfs(root,{bigint:true});const totals=(await db.query("SELECT count(*)::text AS count,coalesce(sum(size_bytes),0)::text AS bytes FROM packages WHERE authorized_at IS NOT NULL")).rows[0];return send(res,200,{totalBytes:String(space.blocks*space.bsize),availableBytes:String(space.bavail*space.bsize),catalogBytes:totals.bytes,packageCount:totals.count});}
  if(method==="GET"&&path==="/api/v1/installation-requests")return send(res,200,{requests:await listInstalls(db),mode:"manual-only"});
