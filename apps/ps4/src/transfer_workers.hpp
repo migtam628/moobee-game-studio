@@ -21,10 +21,11 @@ public:
   if(!ready)pause();
   for(auto& s:slots){
    if(s.worker.poll()){
-    auto result=s.worker.step;auto bytes=s.worker.bytes;const uint32_t pace=pacingDelay(bytes>=s.before?bytes-s.before:0,workerRate(rate,Count),now-s.started);s.due=now+pace;
+    auto result=s.worker.step;auto bytes=s.worker.bytes;const uint32_t pace=pacingDelay(s.worker.payloadBytes,workerRate(rate,Count),now-s.started);s.due=now+pace;
     if(result==Step::Verified){update(jobs,s.id,JobState::Verified,bytes,ready);status="VERIFIED - MANUAL INSTALL ONLY";s.id.clear();}
     else if(!enabled||s.worker.wasCancelled()){update(jobs,s.id,JobState::Paused,bytes>=s.before?bytes:s.before,ready);status="PAUSED";s.id.clear();}
     else if(result==Step::Paused){update(jobs,s.id,JobState::RemotePaused,bytes>=s.before?bytes:s.before,ready);remoteDue=now+5000;status="REMOTE PAUSED";s.id.clear();}
+    else if(result==Step::Contended){s.due=now+250;status="WAITING FOR PACKAGE";}
     else if(result==Step::Progress){update(jobs,s.id,JobState::Running,bytes,ready);status="TRANSFERRING";s.due=now+pace;}
     else {if(update(jobs,s.id,JobState::Failed,bytes,ready)&&result==Step::Retryable){unsigned attempts=0;for(const auto& j:jobs.list())if(j.id==s.id)attempts=j.attempts;if(jobs.retry(s.id)&&update(jobs,s.id,JobState::Running,bytes,ready)){const uint32_t backoff=retryDelay(attempts);s.due=now+(backoff>pace?backoff:pace);status="RETRY WAIT";continue;}else status="TRANSFER FAILED";}else status="TRANSFER FAILED";s.id.clear();}
    }
