@@ -1,0 +1,14 @@
+#include "session.hpp"
+namespace moobee {
+bool Session::launch(){ok=false;reply=Reply{};SDL_AtomicSet(&finished,0);thread=SDL_CreateThread(work,"moobee-network",this);return thread!=nullptr;}
+bool Session::beginProbe(const std::string& server){if(busy())return false;origin=server;task=Task::Probe;return launch();}
+bool Session::beginPair(const std::string& server,const std::string& pairingCode,const std::string& privatePath){if(busy())return false;origin=server;code=pairingCode;path=privatePath;task=Task::Pair;return launch();}
+bool Session::beginCatalog(const Credentials& credentials){if(busy())return false;creds=credentials;task=Task::Catalog;return launch();}
+int Session::work(void* p){auto& s=*static_cast<Session*>(p);switch(s.task){
+ case Task::Probe:s.ok=httpsRequest(s.origin,"/api/v1/health","","",s.reply);break;
+ case Task::Pair:s.ok=pairAndSave(s.path,s.origin,s.code);s.code.clear();break;
+ case Task::Catalog:s.ok=loadCatalog(s.creds.origin,s.creds.token,s.items);s.creds.token.clear();break;
+ }SDL_AtomicSet(&s.finished,1);return 0;}
+bool Session::poll(){if(!thread||!SDL_AtomicGet(&finished))return false;join();return true;}
+void Session::join(){if(thread){SDL_WaitThread(thread,nullptr);thread=nullptr;}}
+}
