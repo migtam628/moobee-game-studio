@@ -6,6 +6,7 @@
 #include "editor.hpp"
 #include "navigation.hpp"
 #include "labels.hpp"
+#include "utf8.hpp"
 #include "protocol.hpp"
 #include <orbis/Pad.h>
 #include <orbis/UserService.h>
@@ -18,7 +19,7 @@
 namespace {
 const char* tr(bool es,const char* en,const char* spanish){return es?spanish:en;}
 void text(SDL_Renderer* r,const std::string& s,int x,int y,int scale=3,size_t cap=65){
- for(size_t k=0;k<s.size()&&k<cap;++k){auto rows=moobee::glyph(s[k]);for(int row=0;row<7;++row)for(int col=0;col<5;++col)if(rows[row]&(1<<(4-col))){SDL_Rect d{x+int(k)*6*scale+col*scale,y+row*scale,scale,scale};SDL_RenderFillRect(r,&d);}}
+ size_t pos=0;for(size_t k=0;pos<s.size()&&k<cap;++k){uint32_t cp;if(!moobee::nextUtf8(s,pos,cp))break;auto rows=moobee::glyph(moobee::latinBase(cp));if(cp==0xd1||cp==0xf1){SDL_Rect a{x+int(k)*6*scale+scale,y-scale,3*scale,scale};SDL_RenderFillRect(r,&a);}else if(cp==0xdc||cp==0xfc){SDL_Rect a{x+int(k)*6*scale+scale,y-scale,scale,scale},b{x+int(k)*6*scale+3*scale,y-scale,scale,scale};SDL_RenderFillRect(r,&a);SDL_RenderFillRect(r,&b);}else if(cp==0xc1||cp==0xe1||cp==0xc9||cp==0xe9||cp==0xcd||cp==0xed||cp==0xd3||cp==0xf3||cp==0xda||cp==0xfa){SDL_Rect a{x+int(k)*6*scale+2*scale,y-scale,2*scale,scale};SDL_RenderFillRect(r,&a);}for(int row=0;row<7;++row)for(int col=0;col<5;++col)if(rows[row]&(1<<(4-col))){SDL_Rect d{x+int(k)*6*scale+col*scale,y+row*scale,scale,scale};SDL_RenderFillRect(r,&d);}}
 }
 }
 int main(){
