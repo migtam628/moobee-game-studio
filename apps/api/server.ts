@@ -34,12 +34,23 @@ try{
   const q=await db.query("WITH consumed AS (DELETE FROM pairing_codes WHERE digest=$1 AND expires_at>now() RETURNING digest) INSERT INTO devices(id,name,token_hash) SELECT $2,$3,$4 FROM consumed RETURNING id",[digest(code),id,name.trim(),digest(secret)]);
   return q.rowCount?send(res,201,{id,token:secret}):send(res,403,{error:"invalid or expired code"});
  }
+ const nativeTransfer=path.match(/^\/api\/v1\/native-transfer\/([a-f0-9-]{36})\/(manifest|chunk\/([0-9]{1,16})\/([a-f0-9]{64}))$/);
  const artwork=path.match(/^\/api\/v1\/packages\/([a-f0-9-]{36})\/artwork(?:\/(rgba))?$/);
  const download=path.match(/^\/api\/v1\/packages\/([a-f0-9-]{36})\/download$/);
- if((method==="GET"&&(path==="/api/v1/catalog"||path==="/api/v1/catalog/native"))||((method==="GET"||method==="HEAD")&&download)||(method==="GET"&&artwork)){
+ if((method==="GET"&&(path==="/api/v1/catalog"||path==="/api/v1/catalog/native"))||((method==="GET"||method==="HEAD")&&download)||(method==="GET"&&(artwork||nativeTransfer))){
   const credential=auth.startsWith("Bearer ")?auth.slice(7):"";
   const device=isAdmin?null:(/^[a-f0-9]{64}$/.test(credential)?(await db.query("SELECT id FROM devices WHERE token_hash=$1 AND revoked_at IS NULL",[digest(credential)])).rows[0]:null);
   if(!isAdmin&&!device)return send(res,401,{error:"unauthorized"});
+  if(nativeTransfer){
+   const p=(await db.query("SELECT sha256,size_bytes FROM packages WHERE id::text=$1 AND authorized_at IS NOT NULL",[nativeTransfer[1]])).rows[0];if(!p)return send(res,404,{error:"not found"});
+   const size=Number(p.size_bytes);if(!Number.isSafeInteger(size)||size<=0)return send(res,422,{error:"invalid package size"});
+   if(nativeTransfer[2]==="manifest"){res.writeHead(200,{"content-type":"text/plain","cache-control":"no-store"});res.end("MOOBEE-DL1\n"+size+"\n"+p.sha256+"\n");return;}
+   const offset=Number(nativeTransfer[3]);if(!Number.isSafeInteger(offset)||offset<0||offset>=size||nativeTransfer[4]!==p.sha256)return send(res,409,{error:"manifest changed or invalid offset"});
+   const count=Math.min(256*1024,size-offset),bytes=Buffer.alloc(count),f=await openPackage(root,p.sha256,size);
+   try{let n=0;while(n<count){const x=await f.read(bytes,n,count-n,offset+n);if(!x.bytesRead)throw Error("short package read");n+=x.bytesRead;}
+    res.writeHead(200,{"content-type":"application/octet-stream","content-length":count,"cache-control":"private, no-store","x-content-type-options":"nosniff"});res.end(bytes);return;
+   }finally{await f.close();}
+  }
   if(artwork){const p=(await db.query("SELECT sha256,size_bytes FROM packages WHERE id::text=$1 AND authorized_at IS NOT NULL",[artwork[1]])).rows[0];if(!p)return send(res,404,{error:"not found"});const f=await openPackage(root,p.sha256,Number(p.size_bytes));try{let image;try{image=await embeddedIcon(f,Number(p.size_bytes));}catch{return send(res,422,{error:"invalid artwork"});}if(!image)return send(res,404,{error:"not found"});if(artwork[2]){try{image=decodeArtwork(image);}catch{return send(res,422,{error:"unsupported artwork"});}}res.writeHead(200,{"content-type":artwork[2]?"application/octet-stream":"image/png","content-length":image.length,"cache-control":"private, no-store","x-content-type-options":"nosniff","content-security-policy":"default-src 'none'"});res.end(image);return;}finally{await f.close();}}
   if(download){
    const p=(await db.query("SELECT sha256,size_bytes FROM packages WHERE id::text=$1 AND authorized_at IS NOT NULL",[download[1]])).rows[0];
