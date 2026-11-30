@@ -5,6 +5,7 @@ import pg from "pg";
 import {pipeline} from "node:stream/promises";
 import {decodeArtwork} from "../../services/pkg-inspector/artwork.ts";
 import {embeddedIcon} from "../../services/pkg-inspector/entries.ts";
+import {validUuid,requestInstall,listInstalls,updateInstall} from "./installation.ts";
 import {startResponse,finishResponse,recentResponses} from "./transfer-history.ts";
 import {byteRange} from "./range.ts";
 import {manifest,openPackage,validHash} from "./catalog.ts";
@@ -18,6 +19,7 @@ const db=new pg.Pool({connectionString:process.env.DATABASE_URL});
 await db.query(await readFile(new URL("../../infrastructure/migrations/001.sql",import.meta.url),"utf8"));
 await db.query(await readFile(new URL("../../infrastructure/migrations/002.sql",import.meta.url),"utf8"));
 await db.query(await readFile(new URL("../../infrastructure/migrations/003.sql",import.meta.url),"utf8"));
+await db.query(await readFile(new URL("../../infrastructure/migrations/004.sql",import.meta.url),"utf8"));
 function send(res:ServerResponse,status:number,data:unknown){res.writeHead(status,{"content-type":"application/json","cache-control":"no-store","x-content-type-options":"nosniff"});res.end(JSON.stringify(data));}
 async function body(req:IncomingMessage){let size=0;const parts:Buffer[]=[];for await(const b of req){size+=b.length;if(size>4096)throw Error("body too large");parts.push(b);}const data=JSON.parse(Buffer.concat(parts).toString());if(!data||typeof data!=="object"||Array.isArray(data))throw new SyntaxError("invalid object");return data;}
 const server=createServer(async(req,res)=>{
@@ -73,6 +75,10 @@ try{
  }
  if(!isAdmin)return send(res,401,{error:"unauthorized"});
  if(method==="GET"&&path==="/api/v1/storage"){const space=await statfs(root,{bigint:true});const totals=(await db.query("SELECT count(*)::text AS count,coalesce(sum(size_bytes),0)::text AS bytes FROM packages WHERE authorized_at IS NOT NULL")).rows[0];return send(res,200,{totalBytes:String(space.blocks*space.bsize),availableBytes:String(space.bavail*space.bsize),catalogBytes:totals.bytes,packageCount:totals.count});}
+ if(method==="GET"&&path==="/api/v1/installation-requests")return send(res,200,{requests:await listInstalls(db),mode:"manual-only"});
+ if(method==="POST"&&path==="/api/v1/installation-requests"){const {packageId,deviceId}=await body(req);if(!validUuid(packageId)||!validUuid(deviceId))return send(res,400,{error:"invalid identifier"});const request=await requestInstall(db,packageId,deviceId);return send(res,request?201:404,request??{error:"authorized package or active device not found"});}
+ const install=path.match(/^\/api\/v1\/installation-requests\/([a-f0-9-]{36})\/(cancel|report)$/);
+ if(method==="POST"&&install){if(!validUuid(install[1]))return send(res,400,{error:"invalid identifier"});let evidence:string|null=null;if(install[2]==="report"){const data=await body(req);if(typeof data.evidence!=="string"||!data.evidence.trim()||data.evidence.length>500)return send(res,400,{error:"operator evidence required"});evidence=data.evidence.trim();}const result=await updateInstall(db,install[1],install[2]==="cancel"?"cancelled":"operator_reported",evidence);return send(res,result?200:409,result??{error:"request not active"});}
  if(method==="GET"&&path==="/api/v1/transfers/history")return send(res,200,{responses:await recentResponses(db)});
  if(method==="GET"&&path==="/api/v1/transfers/status")return send(res,200,{active:activeTransfers,completedResponses:finishedTransfers,failedResponses:failedTransfers,scope:"server responses since start"});
  if(method==="POST"&&path==="/api/v1/packages/import"){
