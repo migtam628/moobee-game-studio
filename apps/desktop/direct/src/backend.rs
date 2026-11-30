@@ -33,7 +33,7 @@ fn control_args(action:String,id:Option<String>)->Result<Vec<String>,String>{
 }
 fn invoke_cli(node:PathBuf,cli:PathBuf,args:Vec<String>)->Result<(),String>{
  if !node.is_absolute()||!cli.is_absolute()||!node.is_file()||!cli.is_file(){return Err("invalid configured paths".into());}
- let result=std::process::Command::new(node).arg("--experimental-strip-types").arg(cli).args(args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().map_err(|_|"CLI unavailable")?;
+ let result=std::process::Command::new(node).arg("--experimental-strip-types").arg(cli).args(args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(if std::env::args().any(|x|x=="--live-test"){std::process::Stdio::inherit()}else{std::process::Stdio::null()}).status().map_err(|_|"CLI unavailable")?;
  if !result.success(){return Err("operation failed".into());}Ok(())
 }
 fn configured_paths()->Result<(PathBuf,PathBuf),String>{
