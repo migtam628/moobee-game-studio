@@ -18,7 +18,8 @@ try{
  const data=await inspect(staging);
  const dest=join(out,data.sha256+".pkg");
  try{await link(staging,dest);}catch(e){if((e as NodeJS.ErrnoException).code!=="EEXIST")throw e;const existing=await inspect(dest);if(existing.sha256!==data.sha256)throw Error("existing package mismatch");}
- const manifest={...data,title:title.trim(),provenance:provenance.trim(),authorized:true,metadata,metadataSource:metadata?"operator-supplied-sidecar":undefined};
+ const {embeddedMetadata,...details}=data;const selected=embeddedMetadata??metadata;
+ const manifest={...details,title:title.trim(),provenance:provenance.trim(),authorized:true,metadata:selected,metadataSource:embeddedMetadata?"embedded-plaintext":metadata?"operator-supplied-sidecar":undefined};
  const manifestTmp=join(out,randomUUID()+".json.part");
  try{await writeFile(manifestTmp,JSON.stringify(manifest),{flag:"wx",mode:0o644});await rename(manifestTmp,join(out,data.sha256+".json"));}finally{await rm(manifestTmp,{force:true});}
  console.log(JSON.stringify(manifest));
