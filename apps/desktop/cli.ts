@@ -23,7 +23,7 @@ else if(cmd==="add"){
  console.log(await q.add({url:origin.origin+"/api/v1/packages/"+id+"/download",size:Number(p.size_bytes),sha256:p.sha256}));
 }else if(cmd==="resume"&&id)await q.resume(id);
 else if(cmd==="clean-staging"&&id)await q.cleanStaging(id,confirmation==="--confirm");
-else if(cmd==="run"){let stopping=false;process.once("SIGINT",()=>{stopping=true;q.pause();});const timer=setInterval(()=>{void lease.stopped().then(v=>{if(v){stopping=true;q.pause();}}).catch(()=>{stopping=true;q.pause();});},250);try{while(!stopping){const ran=await Promise.all(Array.from({length:workers},()=>q.runNext(token)));if(!ran.some(Boolean))break;}}finally{clearInterval(timer);}console.log(JSON.stringify(q.list(),null,2));}
+else if(cmd==="run"){let stopping=false;const stop=()=>{stopping=true;q.pause();};process.once("SIGINT",stop);const parentPipe=process.env.MOOBEE_GUI_PARENT_PIPE==="1";if(parentPipe){process.stdin.once("end",stop);process.stdin.once("error",stop);process.stdin.resume();}const timer=setInterval(()=>{void lease.stopped().then(v=>{if(v){stopping=true;q.pause();}}).catch(()=>{stopping=true;q.pause();});},250);try{while(!stopping){const ran=await Promise.all(Array.from({length:workers},()=>q.runNext(token)));if(!ran.some(Boolean))break;}}finally{clearInterval(timer);if(parentPipe){process.stdin.pause();process.stdin.removeListener("end",stop);process.stdin.removeListener("error",stop);}}console.log(JSON.stringify(q.list(),null,2));}
 else throw Error("usage: list | add UUID | resume UUID | run | pause | writer-status | recover-stale --confirm | clean-staging UUID --confirm");
 
 }finally{await lease.release();}
