@@ -1,2 +1,4 @@
 # Native rendering/link proof of concept
 Host test: make test. OpenOrbis v0.5.4/LLVM 18: set OO_PS4_TOOLCHAIN and run make native-link. SDL2 renderer draws four navigation tiles, highlights selected state and polls controller input. The ELF link gate follows the upstream SDL2 and hello_world sample libraries; no installable package is produced. Build and real rendering are unverified. Native HTTPS, pairing UI, durable console credentials and catalog networking remain pending; use the host transfer prototype for protocol testing. Firmware 11.52 acceptance pending. No jailbreak payload or proprietary SDK included.
+
+Sprint 003: CI run 46361245871 verified ELF linking on the native target. Readable tile labels and transport-independent request helpers added afterward. Those helpers do not send network requests; no native TLS implementation or credential persistence is claimed. Physical PS4 acceptance remains pending.
