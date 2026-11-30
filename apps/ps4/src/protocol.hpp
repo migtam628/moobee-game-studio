@@ -10,7 +10,9 @@ inline bool validOrigin(const std::string& s){
  size_t label=0;
  for(size_t i=8;i<end;++i){char c=s[i];bool alpha=(c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9');
   if(c=='.'){if(label==0||s[i-1]=='-')return false;label=0;continue;}
-  if(!alpha&&c!='-')return false;if(label==0&&c=='-')return false;if(++label>63)return false;}
+  if(!alpha&&c!='-')return false;
+  if(label==0&&c=='-')return false;
+  if(++label>63)return false;}
  if(label==0||s[end-1]=='-')return false;
  if(colon!=std::string::npos){if(colon+1==s.size()||s.size()-colon-1>5)return false;unsigned port=0;for(size_t i=colon+1;i<s.size();++i){if(s[i]<'0'||s[i]>'9')return false;port=port*10+unsigned(s[i]-'0');}if(port==0||port>65535)return false;}
  return true;
