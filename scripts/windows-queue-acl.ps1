@@ -13,9 +13,13 @@ while ($null -ne $p) {
 }
 $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $allowed = @($me, 'S-1-5-18', 'S-1-5-32-544')
-$nodes = @($item) + @(Get-ChildItem -LiteralPath $item.FullName -Force -Recurse -ErrorAction Stop | Select-Object -First 4097)
-if ($nodes.Count -gt 4096) { throw 'Queue ACL inventory exceeds limit' }
-foreach ($node in $nodes) {
+$pending = [System.Collections.Generic.Queue[System.IO.FileSystemInfo]]::new()
+$pending.Enqueue($item)
+$count = 0
+while ($pending.Count -gt 0) {
+  $node = $pending.Dequeue()
+  $count++
+  if ($count -gt 4096) { throw 'Queue ACL inventory exceeds limit' }
   if (($node.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Reparse point in queue' }
   $acl = Get-Acl -LiteralPath $node.FullName
   $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
@@ -23,5 +27,11 @@ foreach ($node in $nodes) {
   foreach ($rule in $acl.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier])) {
     if ($rule.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow -and $rule.IdentityReference.Value -notin $allowed) { throw 'Queue grants access to another principal' }
   }
+  if ($node.PSIsContainer) {
+    foreach ($child in Get-ChildItem -LiteralPath $node.FullName -Force -ErrorAction Stop) {
+      if ($pending.Count + $count -ge 4096) { throw 'Queue ACL inventory exceeds limit' }
+      $pending.Enqueue($child)
+    }
+  }
 }
-Write-Output ('QUEUE_ACL_PRIVATE_CANDIDATE nodes=' + $nodes.Count)
+Write-Output ('QUEUE_ACL_PRIVATE_CANDIDATE nodes=' + $count)
