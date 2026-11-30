@@ -13,7 +13,7 @@ extern "C" int32_t sslTerminate(int32_t) __asm__("sceSslTerm");
 namespace moobee {
 namespace {
 bool packageId(const std::string& id){if(id.size()!=36)return false;for(size_t i=0;i<36;i++){char c=id[i];if(i==8||i==13||i==18||i==23){if(c!='-')return false;}else if(!((c>='a'&&c<='f')||(c>='0'&&c<='9')))return false;}return true;}
-bool extraPath(const std::string& path){const std::string transfer="/api/v1/native-transfer/",art="/api/v1/packages/";if(path.compare(0,art.size(),art)==0){auto rest=path.substr(art.size());return rest.size()==36+13&&packageId(rest.substr(0,36))&&rest.substr(36)=="/artwork/rgba";}if(path.compare(0,transfer.size(),transfer)!=0)return false;auto rest=path.substr(transfer.size());if(rest.size()<45||!packageId(rest.substr(0,36)))return false;auto tail=rest.substr(36);if(tail=="/manifest")return true;if(tail.compare(0,7,"/chunk/")!=0)return false;auto slash=tail.find('/',7);if(slash==std::string::npos||slash==7||slash-7>16||!hexToken(tail.substr(slash+1)))return false;for(size_t i=7;i<slash;i++)if(tail[i]<'0'||tail[i]>'9')return false;return true;}
+bool extraPath(const std::string& path){const std::string transfer="/api/v1/native-transfer/",art="/api/v1/packages/";if(path.compare(0,art.size(),art)==0){auto rest=path.substr(art.size());return rest.size()==36+13&&packageId(rest.substr(0,36))&&rest.substr(36)=="/artwork/rgba";}if(path.compare(0,transfer.size(),transfer)!=0)return false;auto rest=path.substr(transfer.size());if(rest.size()<40||!packageId(rest.substr(0,36)))return false;auto tail=rest.substr(36);if(tail=="/manifest"||tail=="/ack")return true;if(tail.compare(0,7,"/chunk/")!=0)return false;auto slash=tail.find('/',7);if(slash==std::string::npos||slash==7||slash-7>16||!hexToken(tail.substr(slash+1)))return false;for(size_t i=7;i<slash;i++)if(tail[i]<'0'||tail[i]>'9')return false;return true;}
 struct Context {
  int pool=-1,ssl=-1,http=-1,tpl=-1,conn=-1,req=-1;bool net=false;unsigned modules=0;
  bool loadModules(int& error){const OrbisSysModuleInternal ids[]={ORBIS_SYSMODULE_INTERNAL_NET,ORBIS_SYSMODULE_INTERNAL_SSL,ORBIS_SYSMODULE_INTERNAL_HTTP};for(auto id:ids){error=int32_t(sceSysmoduleLoadModuleInternal(id));if(error<0)return false;++modules;}return true;}
@@ -22,9 +22,11 @@ struct Context {
 }
 bool httpsRequest(const std::string& origin,const std::string& path,const std::string& token,const std::string& post,Reply& reply,CancelCheck cancel,void* context){
  reply=Reply{};auto stopped=[&](){if(cancel&&cancel(context)){reply.stage="cancelled";reply.body.clear();return true;}return false;};if(stopped())return false;
- if(!validOrigin(origin)||(path!="/api/v1/devices/pair"&&path!="/api/v1/health"&&path!="/api/v1/catalog"&&path!="/api/v1/catalog/native"&&!extraPath(path))||(!token.empty()&&!hexToken(token))||post.size()>1024)return false;
+ if(!validOrigin(origin)||(path!="/api/v1/devices/pair"&&path!="/api/v1/health"&&path!="/api/v1/catalog"&&path!="/api/v1/catalog/native"&&path!="/api/v1/catalog/native/v2"&&!extraPath(path))||(!token.empty()&&!hexToken(token))||post.size()>1024)return false;
  if(path=="/api/v1/health"&&(!post.empty()||!token.empty()))return false;
- if((path=="/api/v1/devices/pair"&&(post.empty()||!token.empty()))||(path!="/api/v1/devices/pair"&&path!="/api/v1/health"&&(!post.empty()||token.empty())))return false;
+ const bool ack=path.compare(0,24,"/api/v1/native-transfer/")==0&&path.size()==24+36+4&&path.substr(path.size()-4)=="/ack";
+ if(ack&&(post.empty()||token.empty()))return false;
+ if((path=="/api/v1/devices/pair"&&(post.empty()||!token.empty()))||(path!="/api/v1/devices/pair"&&path!="/api/v1/health"&&!ack&&(!post.empty()||token.empty())))return false;
  reply.stage="modules";Context c;if(!c.loadModules(reply.platformError))return false;reply.stage="network";reply.platformError=sceNetInit();if(reply.platformError<0)return false;c.net=true;
  c.pool=sceNetPoolCreate("moobee",256*1024,0);if(c.pool<0)return false;
  reply.stage="ssl-init";c.ssl=sceSslInit(256*1024);if(c.ssl<0){reply.platformError=c.ssl;return false;}
