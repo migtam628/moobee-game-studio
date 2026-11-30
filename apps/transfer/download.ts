@@ -1,6 +1,6 @@
 import {createHash} from "node:crypto";
 import {createReadStream,createWriteStream} from "node:fs";
-import {stat,rename,rm,writeFile,readFile,open,link} from "node:fs/promises";
+import {stat,lstat,rename,rm,writeFile,readFile,open,link} from "node:fs/promises";
 import {pipeline} from "node:stream/promises";
 import {Readable} from "node:stream";
 import {setTimeout as delay} from "node:timers/promises";
@@ -15,7 +15,7 @@ export async function download(job:Job,token:string,dest:string,signal?:AbortSig
  const part=dest+".part",state=dest+".json",etag='"'+job.sha256+'"';
  const expected=JSON.stringify(job);
  // Recover a file finalized before queue state was committed; never overwrite existing output.
- try{const st=await stat(dest);if(!st.isFile()||st.size!==job.size||await fileHash(dest)!==job.sha256)throw Error("destination conflict");await syncDirectory(dirname(dest));await rm(part,{force:true});await rm(state,{force:true});await syncDirectory(dirname(dest));return;}catch(e){if((e as NodeJS.ErrnoException).code!=="ENOENT")throw e;}
+ try{const st=await lstat(dest);if(!st.isFile()||st.size!==job.size||await fileHash(dest)!==job.sha256)throw Error("destination conflict");await syncDirectory(dirname(dest));await rm(part,{force:true});await rm(state,{force:true});await syncDirectory(dirname(dest));return;}catch(e){if((e as NodeJS.ErrnoException).code!=="ENOENT")throw e;}
  let old="";try{old=await readFile(state,"utf8");}catch(e){if((e as NodeJS.ErrnoException).code!=="ENOENT")throw e;}
  if(old!==expected){await rm(part,{force:true});await writeFile(state,expected,{mode:0o600});}
  let offset=0;try{offset=(await stat(part)).size;}catch(e){if((e as NodeJS.ErrnoException).code!=="ENOENT")throw e;}
