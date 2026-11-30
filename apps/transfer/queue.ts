@@ -1,5 +1,5 @@
 import {mkdir,readFile,rename,writeFile,open,statfs,stat} from "node:fs/promises";import {syncDirectory} from "./durability.ts";
-import {join} from "node:path";import {randomUUID} from "node:crypto";import {download,type Job} from "./download.ts";
+import {join} from "node:path";import {randomUUID} from "node:crypto";import {download,cleanCompleted,type Job} from "./download.ts";
 export type Entry={id:string;job:Job;status:"queued"|"running"|"paused"|"done"|"failed";error?:string};
 export class Queue {
  private entries:Entry[]=[];private active=new Map<string,AbortController>();private reserved=0n;private chain=Promise.resolve();
@@ -11,6 +11,7 @@ export class Queue {
  list(){return structuredClone(this.entries);}
  async add(job:Job){if(!Number.isSafeInteger(job.size)||job.size<=0||!/^[a-f0-9]{64}$/.test(job.sha256)||!this.origin||new URL(job.url).origin!==this.origin)throw Error("job must belong to configured server");if(this.entries.length>=1000)throw Error("queue full");const e:Entry={id:randomUUID(),job:structuredClone(job),status:"queued"};this.entries.push(e);await this.save();return e.id;}
  async resume(id:string){const e=this.entries.find(x=>x.id===id);if(!e||!["paused","failed"].includes(e.status))throw Error("not resumable");e.status="queued";delete e.error;await this.save();}
+ async cleanStaging(id:string,confirmed:boolean){const e=this.entries.find(x=>x.id===id);if(!e||e.status!=="done"||this.active.size)throw Error("completed inactive job required");await cleanCompleted(e.job,join(this.root,e.id+".pkg"),confirmed);}
  pause(id?:string){for(const [key,controller] of this.active)if(!id||key===id)controller.abort();}
  async runNext(token:string){if(this.active.size>=this.workers)return false;const e=this.entries.find(x=>x.status==="queued");if(!e)return false;const controller=new AbortController();this.active.set(e.id,controller);let reservation=0n;try{e.status="running";await this.save();const dest=join(this.root,e.id+".pkg");if(!this.origin||new URL(e.job.url).origin!==this.origin)throw Error("untrusted job origin");const free=await statfs(this.root,{bigint:true});let need=BigInt(e.job.size);try{const existing=await stat(dest);if(existing.isFile()&&existing.size===e.job.size)need=0n;}catch(err){if((err as NodeJS.ErrnoException).code!=="ENOENT")throw err;}if(free.bavail*free.bsize-this.reserved<need)throw Error("insufficient disk space");reservation=need;this.reserved+=reservation;await download(e.job,token,dest,controller.signal,this.bytesPerSecond?Math.floor(this.bytesPerSecond/this.workers):0);e.status="done";delete e.error;}catch(err){e.status=controller.signal.aborted?"paused":"failed";e.error=e.status==="paused"?"paused":"transfer failed";}finally{this.reserved-=reservation;try{await this.save();}finally{this.active.delete(e.id);}}return true;}
 }
