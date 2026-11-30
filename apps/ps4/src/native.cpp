@@ -29,6 +29,7 @@ int main(){
  SDL_Window* win=SDL_CreateWindow("MooBee Game Studio",0,0,1280,720,SDL_WINDOW_SHOWN);
  SDL_Renderer* renderer=win?SDL_CreateRenderer(win,-1,SDL_RENDERER_SOFTWARE):nullptr;
  if(!renderer){if(win)SDL_DestroyWindow(win);SDL_Quit();scePadClose(handle);return 4;}
+ if(!moobee::initializeNetworkOwner()){SDL_DestroyRenderer(renderer);SDL_DestroyWindow(win);SDL_Quit();scePadClose(handle);return 5;}
  moobee::Navigation nav;moobee::Session session;moobee::Credentials creds;
  moobee::Editor origin("abcdefghijklmnopqrstuvwxyz0123456789.-:/",260),code("0123456789abcdef",64),query("abcdefghijklmnopqrstuvwxyz0123456789 -",64);
  origin.value="https://";bool spanish=false,editCode=false,search=false,detail=false;size_t selected=0;bool sortTitle=false,onlyFavorites=false;std::string category;std::vector<std::string> favorites;
@@ -107,5 +108,5 @@ int main(){
   SDL_SetRenderDrawColor(renderer,225,230,240,255);text(renderer,session.busy()?(spanish?"CONECTANDO":"CONNECTING"):status,40,615,2);text(renderer,tr(spanish,"L1/R1: PAGE  OPTIONS: EXIT","L1/R1: PAGINA  OPTIONS: SALIR"),40,660,2);
   SDL_RenderPresent(renderer);SDL_Delay(16);
  }
- session.join();clearGrid();if(cover)SDL_DestroyTexture(cover);SDL_DestroyRenderer(renderer);SDL_DestroyWindow(win);SDL_Quit();scePadClose(handle);return 0;
+ session.join();moobee::shutdownNetworkOwner();clearGrid();if(cover)SDL_DestroyTexture(cover);SDL_DestroyRenderer(renderer);SDL_DestroyWindow(win);SDL_Quit();scePadClose(handle);return 0;
 }
