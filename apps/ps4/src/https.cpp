@@ -20,8 +20,8 @@ struct Context {
  ~Context(){if(req>=0)sceHttpDeleteRequest(req);if(conn>=0)sceHttpDeleteConnection(conn);if(tpl>=0)sceHttpDeleteTemplate(tpl);if(http>=0)sceHttpTerm(http);if(ssl>=0)sslTerminate(ssl);if(pool>=0)sceNetPoolDestroy(pool);if(net)sceNetTerm();const OrbisSysModuleInternal ids[]={ORBIS_SYSMODULE_INTERNAL_NET,ORBIS_SYSMODULE_INTERNAL_SSL,ORBIS_SYSMODULE_INTERNAL_HTTP};while(modules)sceSysmoduleUnloadModuleInternal(ids[--modules]);}
 };
 }
-bool httpsRequest(const std::string& origin,const std::string& path,const std::string& token,const std::string& post,Reply& reply){
- reply=Reply{};
+bool httpsRequest(const std::string& origin,const std::string& path,const std::string& token,const std::string& post,Reply& reply,CancelCheck cancel,void* context){
+ reply=Reply{};auto stopped=[&](){if(cancel&&cancel(context)){reply.stage="cancelled";reply.body.clear();return true;}return false;};if(stopped())return false;
  if(!validOrigin(origin)||(path!="/api/v1/devices/pair"&&path!="/api/v1/health"&&path!="/api/v1/catalog"&&path!="/api/v1/catalog/native"&&!extraPath(path))||(!token.empty()&&!hexToken(token))||post.size()>1024)return false;
  if(path=="/api/v1/health"&&(!post.empty()||!token.empty()))return false;
  if((path=="/api/v1/devices/pair"&&(post.empty()||!token.empty()))||(path!="/api/v1/devices/pair"&&path!="/api/v1/health"&&(!post.empty()||token.empty())))return false;
@@ -40,10 +40,10 @@ bool httpsRequest(const std::string& origin,const std::string& path,const std::s
  if(redirectOption(c.req,0)<0||sceHttpGetAutoRedirect(c.req,&redirect)<0||redirect!=0)return false;
  if(!token.empty()&&sceHttpAddRequestHeader(c.req,"Authorization",bearer(token).c_str(),0)<0)return false;
  if(!post.empty()&&sceHttpAddRequestHeader(c.req,"Content-Type","application/json",0)<0)return false;
- reply.stage="send-or-tls";reply.platformError=sceHttpSendRequest(c.req,post.empty()?nullptr:post.data(),post.size());if(reply.platformError<0){int32_t detail=0;if(sceHttpGetLastErrno(c.req,&detail)>=0)reply.platformErrno=detail;return false;}reply.stage="http-status";if(sceHttpGetStatusCode(c.req,&reply.status)<0)return false;
+ if(stopped())return false;reply.stage="send-or-tls";reply.platformError=sceHttpSendRequest(c.req,post.empty()?nullptr:post.data(),post.size());if(reply.platformError<0){int32_t detail=0;if(sceHttpGetLastErrno(c.req,&detail)>=0)reply.platformErrno=detail;return false;}reply.stage="http-status";if(sceHttpGetStatusCode(c.req,&reply.status)<0)return false;
  if(reply.status!=200&&reply.status!=201)return false;
  reply.stage="response-body";char buf[4096];constexpr size_t limit=512*1024;
- for(;;){int n=sceHttpReadData(c.req,buf,sizeof(buf));if(n<0)reply.platformError=n;if(n<0||size_t(n)>sizeof(buf)||reply.body.size()+size_t(n)>limit){reply.body.clear();return false;}if(n==0){reply.stage="complete";return true;}reply.body.append(buf,size_t(n));}
+ for(;;){if(stopped()){sceHttpAbortRequest(c.req);return false;}int n=sceHttpReadData(c.req,buf,sizeof(buf));if(n<0)reply.platformError=n;if(n<0||size_t(n)>sizeof(buf)||reply.body.size()+size_t(n)>limit){reply.body.clear();return false;}if(n==0){reply.stage="complete";return true;}reply.body.append(buf,size_t(n));}
 }
 bool pairDevice(const std::string& origin,const std::string& code,std::string& token){
  token.clear();auto body=pairBody(code);if(body.empty())return false;Reply response;
