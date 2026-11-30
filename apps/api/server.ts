@@ -1,11 +1,13 @@
 import {createServer, type IncomingMessage, type ServerResponse} from "node:http";
 import {randomUUID} from "node:crypto";
-import {readFile} from "node:fs/promises";
+import {readFile,statfs} from "node:fs/promises";
 import pg from "pg";
 import {pipeline} from "node:stream/promises";
+import {embeddedIcon} from "../../services/pkg-inspector/entries.ts";
 import {byteRange} from "./range.ts";
 import {manifest,openPackage,validHash} from "./catalog.ts";
 const root=process.env.CATALOG_ROOT??"/catalog";
+let activeTransfers=0;let finishedTransfers=0;let failedTransfers=0;
 let pairingWindow=Date.now(),pairingAttempts=0;
 import {digest,token,equal,validName} from "./security.ts";
 const admin=process.env.ADMIN_TOKEN??"";
@@ -29,10 +31,12 @@ try{
   const q=await db.query("WITH consumed AS (DELETE FROM pairing_codes WHERE digest=$1 AND expires_at>now() RETURNING digest) INSERT INTO devices(id,name,token_hash) SELECT $2,$3,$4 FROM consumed RETURNING id",[digest(code),id,name.trim(),digest(secret)]);
   return q.rowCount?send(res,201,{id,token:secret}):send(res,403,{error:"invalid or expired code"});
  }
+ const artwork=path.match(/^\/api\/v1\/packages\/([a-f0-9-]{36})\/artwork$/);
  const download=path.match(/^\/api\/v1\/packages\/([a-f0-9-]{36})\/download$/);
- if((method==="GET"&&path==="/api/v1/catalog")||((method==="GET"||method==="HEAD")&&download)){
+ if((method==="GET"&&(path==="/api/v1/catalog"||path==="/api/v1/catalog/native"))||((method==="GET"||method==="HEAD")&&download)||(method==="GET"&&artwork)){
   const credential=auth.startsWith("Bearer ")?auth.slice(7):"";
   if(!isAdmin && (!/^[a-f0-9]{64}$/.test(credential)||!(await db.query("SELECT 1 FROM devices WHERE token_hash=$1 AND revoked_at IS NULL",[digest(credential)])).rowCount))return send(res,401,{error:"unauthorized"});
+  if(artwork){const p=(await db.query("SELECT sha256,size_bytes FROM packages WHERE id::text=$1 AND authorized_at IS NOT NULL",[artwork[1]])).rows[0];if(!p)return send(res,404,{error:"not found"});const f=await openPackage(root,p.sha256,Number(p.size_bytes));try{let image;try{image=await embeddedIcon(f,Number(p.size_bytes));}catch{return send(res,422,{error:"invalid artwork"});}if(!image)return send(res,404,{error:"not found"});res.writeHead(200,{"content-type":"image/png","content-length":image.length,"cache-control":"private, no-store","x-content-type-options":"nosniff","content-security-policy":"default-src 'none'"});res.end(image);return;}finally{await f.close();}}
   if(download){
    const p=(await db.query("SELECT sha256,size_bytes FROM packages WHERE id::text=$1 AND authorized_at IS NOT NULL",[download[1]])).rows[0];
    if(!p)return send(res,404,{error:"not found"});
@@ -45,12 +49,15 @@ try{
     if(range)headers["content-range"]="bytes "+start+"-"+end+"/"+size;
     res.writeHead(range?206:200,headers);
     if(method==="HEAD"){res.end();return;}
-    await pipeline(f.createReadStream({start,end,autoClose:false}),res);return;
+    activeTransfers++;try{await pipeline(f.createReadStream({start,end,autoClose:false}),res);finishedTransfers++;}catch(e){failedTransfers++;throw e;}finally{activeTransfers--;}return;
    }finally{await f.close();}
   }
+  if(path==="/api/v1/catalog/native"){const rows=(await db.query("SELECT id,title FROM packages WHERE authorized_at IS NOT NULL ORDER BY created_at DESC,id LIMIT 500")).rows;const payload="MOOBEE1\n"+rows.map(x=>x.id+"\t"+String(x.title).replace(/[^ -~]/g,"?").slice(0,160)+"\n").join("");res.writeHead(200,{"content-type":"text/plain; charset=us-ascii","cache-control":"no-store","x-content-type-options":"nosniff"});res.end(payload);return;}
   return send(res,200,{packages:(await db.query("SELECT id,title,sha256,size_bytes,content_id,metadata,metadata_source FROM packages WHERE authorized_at IS NOT NULL ORDER BY created_at DESC LIMIT 500")).rows});
  }
  if(!isAdmin)return send(res,401,{error:"unauthorized"});
+ if(method==="GET"&&path==="/api/v1/storage"){const space=await statfs(root,{bigint:true});const totals=(await db.query("SELECT count(*)::text AS count,coalesce(sum(size_bytes),0)::text AS bytes FROM packages WHERE authorized_at IS NOT NULL")).rows[0];return send(res,200,{totalBytes:String(space.blocks*space.bsize),availableBytes:String(space.bavail*space.bsize),catalogBytes:totals.bytes,packageCount:totals.count});}
+ if(method==="GET"&&path==="/api/v1/transfers/status")return send(res,200,{active:activeTransfers,completedResponses:finishedTransfers,failedResponses:failedTransfers,scope:"server responses since start"});
  if(method==="POST"&&path==="/api/v1/packages/import"){
   const {sha256}=await body(req);if(!validHash(sha256))return send(res,400,{error:"invalid hash"});
   let m;try{m=await manifest(root,sha256);}catch{return send(res,400,{error:"invalid or missing authorized manifest"});}

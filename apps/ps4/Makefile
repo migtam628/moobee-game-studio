@@ -5,9 +5,21 @@ test:
 	./host-test
 	$(CXX) -std=c++17 -Wall -Wextra -Werror tests/protocol.cpp -o protocol-test
 	./protocol-test
+	$(CXX) -std=c++17 -Wall -Wextra -Werror tests/credentials.cpp src/credentials.cpp -o credentials-test
+	./credentials-test
+	$(CXX) -std=c++17 -Wall -Wextra -Werror tests/catalog.cpp src/catalog.cpp -o catalog-test
+	./catalog-test
 native-object:
 	test -n "$(OO_PS4_TOOLCHAIN)"
 	clang++-18 --target=x86_64-pc-freebsd12-elf -std=c++17 -fPIC -funwind-tables -isysroot "$(OO_PS4_TOOLCHAIN)" -isystem "$(OO_PS4_TOOLCHAIN)/include" -isystem "$(OO_PS4_TOOLCHAIN)/include/c++/v1" -c src/native.cpp -o native.o
 
+	clang++-18 --target=x86_64-pc-freebsd12-elf -std=c++17 -fPIC -funwind-tables -isysroot "$(OO_PS4_TOOLCHAIN)" -isystem "$(OO_PS4_TOOLCHAIN)/include" -isystem "$(OO_PS4_TOOLCHAIN)/include/c++/v1" -c src/https.cpp -o https.o
+
+	clang++-18 --target=x86_64-pc-freebsd12-elf -std=c++17 -fPIC -funwind-tables -isysroot "$(OO_PS4_TOOLCHAIN)" -isystem "$(OO_PS4_TOOLCHAIN)/include" -isystem "$(OO_PS4_TOOLCHAIN)/include/c++/v1" -c src/credentials.cpp -o credentials.o
+	clang++-18 --target=x86_64-pc-freebsd12-elf -std=c++17 -fPIC -funwind-tables -isysroot "$(OO_PS4_TOOLCHAIN)" -isystem "$(OO_PS4_TOOLCHAIN)/include" -isystem "$(OO_PS4_TOOLCHAIN)/include/c++/v1" -c src/pairing.cpp -o pairing.o
+
+	clang++-18 --target=x86_64-pc-freebsd12-elf -std=c++17 -fPIC -funwind-tables -isysroot "$(OO_PS4_TOOLCHAIN)" -isystem "$(OO_PS4_TOOLCHAIN)/include" -isystem "$(OO_PS4_TOOLCHAIN)/include/c++/v1" -c src/catalog.cpp -o catalog.o
+	clang++-18 --target=x86_64-pc-freebsd12-elf -std=c++17 -fPIC -funwind-tables -isysroot "$(OO_PS4_TOOLCHAIN)" -isystem "$(OO_PS4_TOOLCHAIN)/include" -isystem "$(OO_PS4_TOOLCHAIN)/include/c++/v1" -c src/catalog_network.cpp -o catalog_network.o
+
 native-link: native-object
-	ld.lld-18 -m elf_x86_64 -pie --script "$(OO_PS4_TOOLCHAIN)/link.x" --eh-frame-hdr -L"$(OO_PS4_TOOLCHAIN)/lib" native.o -lc -lkernel -lc++ -lSceUserService -lSceVideoOut -lSceAudioOut -lScePad -lSceSysmodule -lSceFreeType -lSDL2 "$(OO_PS4_TOOLCHAIN)/lib/crt1.o" -o native.elf
+	ld.lld-18 -m elf_x86_64 -pie --script "$(OO_PS4_TOOLCHAIN)/link.x" --eh-frame-hdr -L"$(OO_PS4_TOOLCHAIN)/lib" native.o https.o credentials.o pairing.o catalog.o catalog_network.o -lc -lkernel -lc++ -lSceUserService -lSceVideoOut -lSceAudioOut -lScePad -lSceSysmodule -lSceFreeType -lSDL2 -lSceNet -lSceHttp -lSceSsl "$(OO_PS4_TOOLCHAIN)/lib/crt1.o" -o native.elf
