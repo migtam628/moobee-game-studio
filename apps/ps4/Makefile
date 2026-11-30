@@ -34,6 +34,8 @@ test:
 	./prefs-test
 	$(CXX) -std=c++17 -Wall -Wextra -Werror tests/ack_outbox.cpp src/ack_outbox.cpp src/jobs.cpp -o ack-outbox-test
 	./ack-outbox-test
+	$(CXX) -std=c++17 -Wall -Wextra -Werror tests/reservations.cpp -o reservations-test
+	./reservations-test
 native-object:
 	test -n "$(OO_PS4_TOOLCHAIN)"
 	clang++-18 --target=x86_64-pc-freebsd12-elf -std=c++17 -fPIC -funwind-tables -isysroot "$(OO_PS4_TOOLCHAIN)" -isystem "$(OO_PS4_TOOLCHAIN)/include" -isystem "$(OO_PS4_TOOLCHAIN)/include/c++/v1" -DMOOBEE_EXPERIMENTAL_PAIRING=$(PAIRING) -c src/native.cpp -o native.o
