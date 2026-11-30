@@ -1,0 +1,2 @@
+import {test} from "node:test";import assert from "node:assert/strict";import {validAck} from "../apps/api/ack.ts";
+test("ack bounds, hash binding and verified completion",()=>{const h="a".repeat(64),d={sha256:h,bytes:128,verified:true};assert(validAck(d,128,h));for(const x of [{...d,bytes:129},{...d,bytes:127},{...d,bytes:-1},{...d,bytes:"128"},{...d,sha256:"b".repeat(64)},{...d,verified:"true"},null])assert(!validAck(x,128,h));assert(validAck({...d,bytes:64,verified:false},128,h));});
