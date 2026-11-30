@@ -1,5 +1,4 @@
 #pragma once
-#include <algorithm>
 #include <stdint.h>
 #include <string>
 #include <vector>
@@ -13,9 +12,9 @@ class UnicodeFont {
  std::vector<UnicodeGlyph> glyphs;
 public:
  bool load(const std::string& data){glyphs.clear();if(data.empty()||data.size()>8*1024*1024)return false;std::vector<UnicodeGlyph> parsed;size_t pos=0;
- while(pos<data.size()){size_t end=data.find('\n',pos);if(end==std::string::npos)end=data.size();if(end-pos>72||parsed.size()>=100000)return false;std::string line=data.substr(pos,end-pos);pos=end+1;if(!line.empty()&&line.back()=='\r')line.pop_back();auto sep=line.find(':');if(sep<4||sep>6||sep==std::string::npos)return false;size_t digits=line.size()-sep-1;if(digits!=32&&digits!=64)return false;UnicodeGlyph g;if(!fontHex(line,0,sep,g.cp)||g.cp>0x10ffff||(g.cp>=0xd800&&g.cp<=0xdfff))return false;g.width=digits==32?8:16;for(unsigned row=0;row<16;++row){uint32_t v;if(!fontHex(line,sep+1+row*(g.width/4),g.width/4,v))return false;g.rows[row]=uint16_t(v);}parsed.push_back(g);}
- std::sort(parsed.begin(),parsed.end(),[](const UnicodeGlyph& a,const UnicodeGlyph& b){return a.cp<b.cp;});for(size_t i=1;i<parsed.size();++i)if(parsed[i-1].cp==parsed[i].cp)return false;glyphs.swap(parsed);return !glyphs.empty();}
- const UnicodeGlyph* find(uint32_t cp)const{auto it=std::lower_bound(glyphs.begin(),glyphs.end(),cp,[](const UnicodeGlyph& a,uint32_t b){return a.cp<b;});return it!=glyphs.end()&&it->cp==cp?&*it:nullptr;}
+ while(pos<data.size()){size_t end=data.find('\n',pos);if(end==std::string::npos)end=data.size();if(end-pos>72||parsed.size()>=100000)return false;std::string line=data.substr(pos,end-pos);pos=end+1;if(!line.empty()&&line.back()=='\r')line.pop_back();auto sep=line.find(':');if(sep<4||sep>6||sep==std::string::npos)return false;size_t digits=line.size()-sep-1;if(digits!=32&&digits!=64)return false;UnicodeGlyph g;if(!fontHex(line,0,sep,g.cp)||g.cp>0x10ffff||(g.cp>=0xd800&&g.cp<=0xdfff))return false;g.width=digits==32?8:16;for(unsigned row=0;row<16;++row){uint32_t v;if(!fontHex(line,sep+1+row*(g.width/4),g.width/4,v))return false;g.rows[row]=uint16_t(v);}if(!parsed.empty()&&parsed.back().cp>=g.cp)return false;parsed.push_back(g);}
+ glyphs.swap(parsed);return !glyphs.empty();}
+ const UnicodeGlyph* find(uint32_t cp)const{size_t a=0,b=glyphs.size();while(a<b){size_t m=a+(b-a)/2;if(glyphs[m].cp<cp)a=m+1;else b=m;}return a<glyphs.size()&&glyphs[a].cp==cp?&glyphs[a]:nullptr;}
  size_t count()const{return glyphs.size();}
  bool loadFile(const std::string& path);
 };
