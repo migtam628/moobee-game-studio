@@ -108,3 +108,6 @@ curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$progress" | jq -e 'any(.tran
 
 test "$(curl -s -o /dev/null -w '%{http_code}' "$base/catalog/native/v3")" = 401
 curl -fsS -H "Authorization: Bearer $desktop_token" "$base/catalog/native/v3" | grep -F "MOOBEE3"
+
+# Backward compatible v4 adds two bounded, descriptive SFO metadata fields.
+curl -fsS -H "Authorization: Bearer $desktop_token" "$base/catalog/native/v4" | awk -F "\t" 'NR==1 {if ($0!="MOOBEE4") exit 1;next} {if(NF!=7) exit 1;n++} END {if(n<1) exit 1}'
