@@ -38,3 +38,6 @@ curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$base/transfers/status" | jq 
 
 test "$(curl -s -o /dev/null -w '%{http_code}' "$base/catalog/native")" = 401
 curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$base/catalog/native" | grep -F "CI synthetic fixture"
+
+test "$(curl -s -o /dev/null -w '%{http_code}' "$base/packages/$pkg/artwork")" = 401
+test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ADMIN_TOKEN" "$base/packages/$pkg/artwork")" = 404
