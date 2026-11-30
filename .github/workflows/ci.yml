@@ -15,6 +15,14 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
+      - run: npm ls --all
+      - run: npm sbom --sbom-format cyclonedx > /tmp/sbom.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dependency-audit-inputs
+          path: |
+            package-lock.json
+            /tmp/sbom.json
       - run: npm test
       - run: npm run build
       - run: npm audit --audit-level=high
@@ -27,7 +35,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y clang-18
+      - run: sudo apt-get update && sudo apt-get install -y clang-18 lld-18
       - name: Download OpenOrbis SDK
         run: |
           mkdir -p /tmp/oo
@@ -36,7 +44,7 @@ jobs:
           header="$(find /tmp/oo -path '*/include/orbis/Pad.h' -print -quit)"
           test -n "$header"
           echo "OO_PS4_TOOLCHAIN=${header%/include/orbis/Pad.h}" >> "$GITHUB_ENV"
-      - run: make -C apps/ps4 native-object
+      - run: make -C apps/ps4 native-link
   integration:
     runs-on: ubuntu-24.04
     steps:
