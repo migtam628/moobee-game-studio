@@ -3,7 +3,7 @@
 #include <vector>
 #include <stdint.h>
 namespace moobee {
-enum class JobState {Queued,Running,Paused,Verified,Failed};
+enum class JobState {Queued,Running,Paused,Verified,Failed,RemotePaused};
 struct NativeJob {std::string id;JobState state=JobState::Queued;unsigned attempts=0;uint64_t bytes=0;};
 bool validPackageId(const std::string& id);
 class NativeJobs {
