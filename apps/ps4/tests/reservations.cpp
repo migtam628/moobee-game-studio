@@ -1,0 +1,3 @@
+#include "../src/reservations.hpp"
+#include <cassert>
+int main(){moobee::Reservations r;std::string a(64,'a'),b(64,'b');assert(r.reserve(a,100,60,20,10));assert(!r.reserve(a,100,10,0,10));assert(!r.reserve(b,100,60,0,10));assert(r.reserve(b,100,50,0,10));assert(r.count()==2);r.release(a);assert(r.count()==1);assert(moobee::workerRate(1024,2)==512);assert(moobee::workerRate(4096,3)*3<=4096);}
