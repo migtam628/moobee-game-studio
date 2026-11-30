@@ -1,5 +1,16 @@
 use serde_json::{Value,json};
-use std::{fs::File,io::Read,path::PathBuf};
+use std::{fs::File,io::Read,path::PathBuf,process::{Child,Command,Stdio},sync::atomic::{AtomicBool,Ordering},time::{Duration,Instant}};
+static CLOSING:AtomicBool=AtomicBool::new(false);
+pub fn begin_shutdown(){CLOSING.store(true,Ordering::Release);}
+pub fn closing()->bool{CLOSING.load(Ordering::Acquire)}
+fn command(node:&PathBuf,cli:&PathBuf,args:&[String])->Command{let mut cmd=Command::new(node);cmd.arg("--experimental-strip-types").arg(cli).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(if std::env::args().any(|x|x=="--live-test"){Stdio::inherit()}else{Stdio::null()});cmd}
+fn wait_child(child:&mut Child,limit:Option<Duration>,stop:impl Fn()->bool)->Result<(),String>{
+ let start=Instant::now();loop{if let Some(status)=child.try_wait().map_err(|_|"CLI wait failed")?{return if status.success(){Ok(())}else{Err("operation failed".into())};}
+ if stop()||limit.is_some_and(|d|start.elapsed()>=d){let _=child.kill();let _=child.wait();return Err("operation stopped".into());}std::thread::sleep(Duration::from_millis(40));}
+}
+fn cooperative_stop(node:&PathBuf,cli:&PathBuf,pid:u32){if let Ok(mut stop)=command(node,cli,&["pause-owned".into(),pid.to_string()]).spawn(){let _=wait_child(&mut stop,Some(Duration::from_secs(4)),||false);}}
+pub fn storage_preflight()->Result<(),String>{let (node,cli)=configured_paths()?;invoke_cli(node,cli,vec!["storage-check".into()])}
+
 fn summarize(v: Value) -> Result<Vec<Value>, String> {
  let entries=v.as_array().ok_or("invalid queue")?;
  if entries.len()>1000 {return Err("queue too large".into());}
@@ -33,8 +44,11 @@ fn control_args(action:String,id:Option<String>)->Result<Vec<String>,String>{
 }
 fn invoke_cli(node:PathBuf,cli:PathBuf,args:Vec<String>)->Result<(),String>{
  if !node.is_absolute()||!cli.is_absolute()||!node.is_file()||!cli.is_file(){return Err("invalid configured paths".into());}
- let result=std::process::Command::new(node).arg("--experimental-strip-types").arg(cli).args(args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(if std::env::args().any(|x|x=="--live-test"){std::process::Stdio::inherit()}else{std::process::Stdio::null()}).status().map_err(|_|"CLI unavailable")?;
- if !result.success(){return Err("operation failed".into());}Ok(())
+ if closing(){return Err("closing".into());}
+ let run=args.first().is_some_and(|x|x=="run");
+ let mut child=command(&node,&cli,&args).spawn().map_err(|_|"CLI unavailable")?;
+ if !run{return wait_child(&mut child,Some(Duration::from_secs(25)),closing);}
+ loop{if let Some(status)=child.try_wait().map_err(|_|"CLI wait failed")?{return if status.success(){Ok(())}else{Err("operation failed".into())};}if closing(){cooperative_stop(&node,&cli,child.id());return wait_child(&mut child,Some(Duration::from_secs(5)),||false);}std::thread::sleep(Duration::from_millis(40));}
 }
 fn configured_paths()->Result<(PathBuf,PathBuf),String>{
  let node=PathBuf::from(std::env::var_os("MOOBEE_NODE").ok_or("node path not configured")?);
@@ -44,9 +58,9 @@ fn configured_paths()->Result<(PathBuf,PathBuf),String>{
 fn queue_control(action:String,id:Option<String>)->Result<(),String>{let args=control_args(action,id)?;let (node,cli)=configured_paths()?;invoke_cli(node,cli,args)}
 fn queue_writer_status()->Result<String,String>{
  let (node,cli)=configured_paths()?;
- let out=std::process::Command::new(node).arg("--experimental-strip-types").arg(cli).arg("writer-status").stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().map_err(|_|"CLI unavailable")?;
- if !out.status.success()||out.stdout.len()>32{return Err("status unavailable".into());}
- let status=String::from_utf8(out.stdout).map_err(|_|"invalid status")?;let status=status.trim();if !["active","absent","stale","unknown"].contains(&status){return Err("invalid status".into());}Ok(status.to_string())
+ if closing(){return Err("closing".into());}let mut child=command(&node,&cli,&["writer-status".into()]).stdout(Stdio::piped()).spawn().map_err(|_|"CLI unavailable")?;
+ wait_child(&mut child,Some(Duration::from_secs(12)),closing)?;let mut out=Vec::new();child.stdout.take().ok_or("status unavailable")?.take(33).read_to_end(&mut out).map_err(|_|"status unavailable")?;if out.len()>32{return Err("status unavailable".into());}
+ let status=String::from_utf8(out).map_err(|_|"invalid status")?;let status=status.trim();if !["active","absent","stale","unknown"].contains(&status){return Err("invalid status".into());}Ok(status.to_string())
 }
 pub fn dispatch(method:&str,args:&Value)->Result<Value,String>{
  match method {
@@ -68,6 +82,6 @@ mod invocation_tests{
   let dir=std::env::temp_dir().join(format!("moobee-invoke-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
   std::fs::create_dir(&dir).unwrap();let cli=dir.join("fixture.mjs");
   std::fs::write(&cli,"process.exit(process.argv[2] === 'run' && process.argv.length === 3 ? 0 : 9);").unwrap();
-  let ok=invoke_cli(node.clone(),cli.clone(),control_args("run".into(),None).unwrap());let bad=invoke_cli(node,cli,control_args("pause".into(),None).unwrap());std::fs::remove_dir_all(dir).unwrap();assert!(ok.is_ok());assert!(bad.is_err());
+  let ok=invoke_cli(node.clone(),cli.clone(),control_args("run".into(),None).unwrap());let bad=invoke_cli(node,cli.clone(),control_args("pause".into(),None).unwrap());std::fs::write(&cli,"setInterval(()=>{},1000);").unwrap();let mut child=command(&PathBuf::from(std::env::var_os("MOOBEE_TEST_NODE").unwrap()),&cli,&[]).spawn().unwrap();assert!(wait_child(&mut child,Some(Duration::from_millis(200)),||false).is_err());assert!(child.try_wait().unwrap().is_some());std::fs::remove_dir_all(dir).unwrap();assert!(ok.is_ok());assert!(bad.is_err());
  }
 }
