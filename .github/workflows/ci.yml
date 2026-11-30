@@ -27,6 +27,9 @@ jobs:
       - name: Stream synthetic 2 GiB resume benchmark
         timeout-minutes: 5
         run: node --experimental-strip-types tests/stream-benchmark.ts
+      - name: Concurrent synthetic 4 GiB resume benchmark
+        timeout-minutes: 5
+        run: node --experimental-strip-types tests/concurrent-stream-benchmark.ts
       - run: npm run build
       - run: npm audit --audit-level=high
   native-host:

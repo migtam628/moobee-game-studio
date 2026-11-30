@@ -12,7 +12,7 @@ class Session {
  enum class Task{Probe,Pair,Catalog,Artwork,Download,Handoff};Task task=Task::Probe;
  static int work(void* p);static bool shouldCancel(void* p);
 public:
- Reply reply;std::string handoffPath;Artwork artwork;Step step=Step::Failed;uint64_t bytes=0;std::vector<CatalogItem> items;bool ok=false;
+ Reply reply;std::string handoffPath;Artwork artwork;Step step=Step::Failed;uint64_t bytes=0,payloadBytes=0;std::vector<CatalogItem> items;bool ok=false;
  bool busy()const{return thread!=nullptr;}
  bool beginProbe(const std::string& server);
  bool beginPair(const std::string& server,const std::string& pairingCode,const std::string& privatePath);
