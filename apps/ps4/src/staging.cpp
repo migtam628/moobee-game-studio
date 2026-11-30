@@ -1,0 +1,20 @@
+#include "staging.hpp"
+#include "sha256.hpp"
+#include "protocol.hpp"
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#include <errno.h>
+namespace moobee {
+namespace {
+bool valid(const Stage& j){struct stat s{};return hexToken(j.hash)&&j.size>0&&j.size<=uint64_t(1)<<50&&lstat(j.root.c_str(),&s)==0&&S_ISDIR(s.st_mode)&&(s.st_mode&077)==0;}
+std::string name(const Stage& j,bool done){return j.root+"/"+j.hash+(done?".pkg":".part");}
+bool regular(int fd,uint64_t& n){struct stat st{};if(fstat(fd,&st)||!S_ISREG(st.st_mode)||(st.st_mode&077)!=0||st.st_size<0)return false;n=uint64_t(st.st_size);return true;}
+bool check(const Stage& j,bool done){if(!valid(j))return false;int fd=open(name(j,done).c_str(),O_RDONLY|O_NOFOLLOW);if(fd<0)return false;uint64_t n=0;bool ok=regular(fd,n)&&n==j.size;Sha256 hash;char b[65536];while(ok){auto r=read(fd,b,sizeof(b));if(r<0&&errno==EINTR)continue;if(r<0){ok=false;break;}if(!r)break;hash.update(b,size_t(r));}close(fd);char hex[65];hash.hex(hex);return ok&&j.hash==hex;}
+bool syncdir(const std::string& p){int fd=open(p.c_str(),O_RDONLY|O_NOFOLLOW);if(fd<0)return false;bool ok=fsync(fd)==0;close(fd);return ok;}
+}
+bool stageOffset(const Stage& j,uint64_t& offset){offset=0;if(!valid(j))return false;int fd=open(name(j,false).c_str(),O_RDONLY|O_NOFOLLOW);if(fd<0)return errno==ENOENT;bool ok=regular(fd,offset)&&offset<=j.size;close(fd);return ok;}
+bool appendStage(const Stage& j,uint64_t offset,const std::string& bytes){if(!valid(j)||bytes.empty()||bytes.size()>256*1024||offset>j.size||bytes.size()>j.size-offset)return false;int fd=open(name(j,false).c_str(),O_WRONLY|O_CREAT|O_APPEND|O_NOFOLLOW,0600);if(fd<0)return false;uint64_t n=0;bool ok=regular(fd,n)&&n==offset;size_t i=0;while(ok&&i<bytes.size()){auto w=write(fd,bytes.data()+i,bytes.size()-i);if(w<0&&errno==EINTR)continue;if(w<=0){ok=false;break;}i+=size_t(w);}if(ok)ok=fsync(fd)==0;close(fd);return ok&&syncdir(j.root);}
+bool verifiedStage(const Stage& j){return check(j,true);}
+bool finalizeStage(const Stage& j){if(verifiedStage(j))return true;if(!check(j,false))return false;const auto from=name(j,false),to=name(j,true);if(link(from.c_str(),to.c_str())!=0)return false;if(!syncdir(j.root))return false;if(unlink(from.c_str())!=0)return false;return syncdir(j.root);}
+}

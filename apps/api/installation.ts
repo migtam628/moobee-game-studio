@@ -1,0 +1,6 @@
+import type pg from "pg";
+import {randomUUID} from "node:crypto";
+export const validUuid=(s:unknown):s is string=>typeof s==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(s);
+export async function requestInstall(db:pg.Pool,packageId:string,deviceId:string){const id=randomUUID();return (await db.query("INSERT INTO installation_requests(id,package_id,device_id,status) SELECT $1,p.id,d.id,'requested' FROM packages p CROSS JOIN devices d WHERE p.id::text=$2 AND p.authorized_at IS NOT NULL AND d.id::text=$3 AND d.revoked_at IS NULL RETURNING id",[id,packageId,deviceId])).rows[0]??null;}
+export async function listInstalls(db:pg.Pool){return (await db.query("SELECT i.id,p.title,d.name,i.status,i.evidence,i.created_at FROM installation_requests i JOIN packages p ON p.id=i.package_id JOIN devices d ON d.id=i.device_id ORDER BY i.created_at DESC,i.id LIMIT 100")).rows;}
+export async function updateInstall(db:pg.Pool,id:string,status:"cancelled"|"operator_reported",evidence:string|null){return (await db.query("UPDATE installation_requests SET status=$2,evidence=$3,updated_at=now() WHERE id::text=$1 AND status='requested' RETURNING id",[id,status,evidence])).rows[0]??null;}

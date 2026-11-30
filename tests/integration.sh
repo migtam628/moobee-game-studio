@@ -41,3 +41,31 @@ curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$base/catalog/native" | grep 
 
 test "$(curl -s -o /dev/null -w '%{http_code}' "$base/packages/$pkg/artwork")" = 401
 test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ADMIN_TOKEN" "$base/packages/$pkg/artwork")" = 404
+
+test "$(curl -s -o /dev/null -w '%{http_code}' "$base/transfers/history")" = 401
+curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$base/transfers/history" | jq -e '[.responses[]|select(.status=="completed")]|length>=2'
+
+# Native chunk endpoint: same trusted package hash and bounded offset.
+nt="$base/native-transfer/$pkg"
+test "$(curl -s -o /dev/null -w '%{http_code}' "$nt/manifest")" = 401
+test "$(curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$nt/manifest" | sed -n '3p')" = "$hash"
+test "$(curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$nt/chunk/0/$hash" | sha256sum | cut -d' ' -f1)" = "$hash"
+test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ADMIN_TOKEN" "$nt/chunk/128/$hash")" = 409
+test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ADMIN_TOKEN" "$nt/chunk/0/$(printf '%064d' 0)")" = 409
+
+# Manual installation records never invoke the console or an installer.
+inst="$base/installation-requests"
+test "$(curl -s -o /dev/null -w '%{http_code}' "$inst")" = 401
+bad="$(jq -nc --arg p "$pkg" --arg d "$id" '{packageId:$p,deviceId:$d}')"
+test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' -d "$bad" "$inst")" = 404
+code2="$(curl -fsS -X POST -H "Authorization: Bearer $ADMIN_TOKEN" "$base/pairing-codes" | jq -er .code)"
+dev2="$(curl -fsS -X POST -H 'Content-Type: application/json' -d "$(jq -nc --arg code "$code2" '{code:$code,name:"CI manual fixture"}')" "$base/devices/pair" | jq -er .id)"
+request="$(curl -fsS -X POST -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' -d "$(jq -nc --arg p "$pkg" --arg d "$dev2" '{packageId:$p,deviceId:$d}')" "$inst" | jq -er .id)"
+curl -fsS -X POST -H "Authorization: Bearer $ADMIN_TOKEN" "$inst/$request/cancel"
+curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$inst" | jq -e --arg id "$request" '.mode=="manual-only" and any(.requests[]; .id==$id and .status=="cancelled")'
+
+# Exercise the desktop CLI against the private fixture through the API container.
+code3="$(curl -fsS -X POST -H "Authorization: Bearer $ADMIN_TOKEN" "$base/pairing-codes" | jq -er .code)"
+desktop_token="$(curl -fsS -X POST -H 'Content-Type: application/json' -d "$(jq -nc --arg code "$code3" '{code:$code,name:"CI desktop fixture"}')" "$base/devices/pair" | jq -er .token)"
+docker compose exec -T -e MOOBEE_ORIGIN=http://127.0.0.1:3000 -e MOOBEE_TOKEN="$desktop_token" -e MOOBEE_QUEUE=/tmp/moobee-ci-desktop api node --experimental-strip-types apps/desktop/cli.ts add "$pkg"
+docker compose exec -T -e MOOBEE_ORIGIN=http://127.0.0.1:3000 -e MOOBEE_TOKEN="$desktop_token" -e MOOBEE_QUEUE=/tmp/moobee-ci-desktop api node --experimental-strip-types apps/desktop/cli.ts run | jq -e 'length==1 and .[0].status=="done"'

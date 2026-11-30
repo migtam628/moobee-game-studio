@@ -3,7 +3,10 @@ import {randomUUID} from "node:crypto";
 import {readFile,statfs} from "node:fs/promises";
 import pg from "pg";
 import {pipeline} from "node:stream/promises";
+import {decodeArtwork} from "../../services/pkg-inspector/artwork.ts";
 import {embeddedIcon} from "../../services/pkg-inspector/entries.ts";
+import {validUuid,requestInstall,listInstalls,updateInstall} from "./installation.ts";
+import {startResponse,finishResponse,recentResponses} from "./transfer-history.ts";
 import {byteRange} from "./range.ts";
 import {manifest,openPackage,validHash} from "./catalog.ts";
 const root=process.env.CATALOG_ROOT??"/catalog";
@@ -15,6 +18,8 @@ if(!/^[a-f0-9]{64}$/.test(admin)) throw Error("ADMIN_TOKEN must be 64 random hex
 const db=new pg.Pool({connectionString:process.env.DATABASE_URL});
 await db.query(await readFile(new URL("../../infrastructure/migrations/001.sql",import.meta.url),"utf8"));
 await db.query(await readFile(new URL("../../infrastructure/migrations/002.sql",import.meta.url),"utf8"));
+await db.query(await readFile(new URL("../../infrastructure/migrations/003.sql",import.meta.url),"utf8"));
+await db.query(await readFile(new URL("../../infrastructure/migrations/004.sql",import.meta.url),"utf8"));
 function send(res:ServerResponse,status:number,data:unknown){res.writeHead(status,{"content-type":"application/json","cache-control":"no-store","x-content-type-options":"nosniff"});res.end(JSON.stringify(data));}
 async function body(req:IncomingMessage){let size=0;const parts:Buffer[]=[];for await(const b of req){size+=b.length;if(size>4096)throw Error("body too large");parts.push(b);}const data=JSON.parse(Buffer.concat(parts).toString());if(!data||typeof data!=="object"||Array.isArray(data))throw new SyntaxError("invalid object");return data;}
 const server=createServer(async(req,res)=>{
@@ -31,12 +36,24 @@ try{
   const q=await db.query("WITH consumed AS (DELETE FROM pairing_codes WHERE digest=$1 AND expires_at>now() RETURNING digest) INSERT INTO devices(id,name,token_hash) SELECT $2,$3,$4 FROM consumed RETURNING id",[digest(code),id,name.trim(),digest(secret)]);
   return q.rowCount?send(res,201,{id,token:secret}):send(res,403,{error:"invalid or expired code"});
  }
- const artwork=path.match(/^\/api\/v1\/packages\/([a-f0-9-]{36})\/artwork$/);
+ const nativeTransfer=path.match(/^\/api\/v1\/native-transfer\/([a-f0-9-]{36})\/(manifest|chunk\/([0-9]{1,16})\/([a-f0-9]{64}))$/);
+ const artwork=path.match(/^\/api\/v1\/packages\/([a-f0-9-]{36})\/artwork(?:\/(rgba))?$/);
  const download=path.match(/^\/api\/v1\/packages\/([a-f0-9-]{36})\/download$/);
- if((method==="GET"&&(path==="/api/v1/catalog"||path==="/api/v1/catalog/native"))||((method==="GET"||method==="HEAD")&&download)||(method==="GET"&&artwork)){
+ if((method==="GET"&&(path==="/api/v1/catalog"||path==="/api/v1/catalog/native"))||((method==="GET"||method==="HEAD")&&download)||(method==="GET"&&(artwork||nativeTransfer))){
   const credential=auth.startsWith("Bearer ")?auth.slice(7):"";
-  if(!isAdmin && (!/^[a-f0-9]{64}$/.test(credential)||!(await db.query("SELECT 1 FROM devices WHERE token_hash=$1 AND revoked_at IS NULL",[digest(credential)])).rowCount))return send(res,401,{error:"unauthorized"});
-  if(artwork){const p=(await db.query("SELECT sha256,size_bytes FROM packages WHERE id::text=$1 AND authorized_at IS NOT NULL",[artwork[1]])).rows[0];if(!p)return send(res,404,{error:"not found"});const f=await openPackage(root,p.sha256,Number(p.size_bytes));try{let image;try{image=await embeddedIcon(f,Number(p.size_bytes));}catch{return send(res,422,{error:"invalid artwork"});}if(!image)return send(res,404,{error:"not found"});res.writeHead(200,{"content-type":"image/png","content-length":image.length,"cache-control":"private, no-store","x-content-type-options":"nosniff","content-security-policy":"default-src 'none'"});res.end(image);return;}finally{await f.close();}}
+  const device=isAdmin?null:(/^[a-f0-9]{64}$/.test(credential)?(await db.query("SELECT id FROM devices WHERE token_hash=$1 AND revoked_at IS NULL",[digest(credential)])).rows[0]:null);
+  if(!isAdmin&&!device)return send(res,401,{error:"unauthorized"});
+  if(nativeTransfer){
+   const p=(await db.query("SELECT sha256,size_bytes FROM packages WHERE id::text=$1 AND authorized_at IS NOT NULL",[nativeTransfer[1]])).rows[0];if(!p)return send(res,404,{error:"not found"});
+   const size=Number(p.size_bytes);if(!Number.isSafeInteger(size)||size<=0)return send(res,422,{error:"invalid package size"});
+   if(nativeTransfer[2]==="manifest"){res.writeHead(200,{"content-type":"text/plain","cache-control":"no-store"});res.end("MOOBEE-DL1\n"+size+"\n"+p.sha256+"\n");return;}
+   const offset=Number(nativeTransfer[3]);if(!Number.isSafeInteger(offset)||offset<0||offset>=size||nativeTransfer[4]!==p.sha256)return send(res,409,{error:"manifest changed or invalid offset"});
+   const count=Math.min(256*1024,size-offset),bytes=Buffer.alloc(count),f=await openPackage(root,p.sha256,size);
+   try{let n=0;while(n<count){const x=await f.read(bytes,n,count-n,offset+n);if(!x.bytesRead)throw Error("short package read");n+=x.bytesRead;}
+    res.writeHead(200,{"content-type":"application/octet-stream","content-length":count,"cache-control":"private, no-store","x-content-type-options":"nosniff"});res.end(bytes);return;
+   }finally{await f.close();}
+  }
+  if(artwork){const p=(await db.query("SELECT sha256,size_bytes FROM packages WHERE id::text=$1 AND authorized_at IS NOT NULL",[artwork[1]])).rows[0];if(!p)return send(res,404,{error:"not found"});const f=await openPackage(root,p.sha256,Number(p.size_bytes));try{let image;try{image=await embeddedIcon(f,Number(p.size_bytes));}catch{return send(res,422,{error:"invalid artwork"});}if(!image)return send(res,404,{error:"not found"});if(artwork[2]){try{image=decodeArtwork(image);}catch{return send(res,422,{error:"unsupported artwork"});}}res.writeHead(200,{"content-type":artwork[2]?"application/octet-stream":"image/png","content-length":image.length,"cache-control":"private, no-store","x-content-type-options":"nosniff","content-security-policy":"default-src 'none'"});res.end(image);return;}finally{await f.close();}}
   if(download){
    const p=(await db.query("SELECT sha256,size_bytes FROM packages WHERE id::text=$1 AND authorized_at IS NOT NULL",[download[1]])).rows[0];
    if(!p)return send(res,404,{error:"not found"});
@@ -47,9 +64,10 @@ try{
     const start=range?.start??0,end=range?.end??size-1;
     const headers:Record<string,string|number>={"content-type":"application/octet-stream","content-length":end-start+1,"accept-ranges":"bytes","etag":etag,"cache-control":"private, no-store","x-content-type-options":"nosniff"};
     if(range)headers["content-range"]="bytes "+start+"-"+end+"/"+size;
-    res.writeHead(range?206:200,headers);
-    if(method==="HEAD"){res.end();return;}
-    activeTransfers++;try{await pipeline(f.createReadStream({start,end,autoClose:false}),res);finishedTransfers++;}catch(e){failedTransfers++;throw e;}finally{activeTransfers--;}return;
+    if(method==="HEAD"){res.writeHead(range?206:200,headers);res.end();return;}
+    const event=await startResponse(db,download[1],device?.id??null,start,end);
+    activeTransfers++;let outcome:"completed"|"failed"="failed";
+    try{res.writeHead(range?206:200,headers);await pipeline(f.createReadStream({start,end,autoClose:false}),res);outcome="completed";finishedTransfers++;}catch(e){failedTransfers++;throw e;}finally{activeTransfers--;await finishResponse(db,event,outcome);}return;
    }finally{await f.close();}
   }
   if(path==="/api/v1/catalog/native"){const rows=(await db.query("SELECT id,title FROM packages WHERE authorized_at IS NOT NULL ORDER BY created_at DESC,id LIMIT 500")).rows;const payload="MOOBEE1\n"+rows.map(x=>x.id+"\t"+String(x.title).replace(/[^ -~]/g,"?").slice(0,160)+"\n").join("");res.writeHead(200,{"content-type":"text/plain; charset=us-ascii","cache-control":"no-store","x-content-type-options":"nosniff"});res.end(payload);return;}
@@ -57,6 +75,11 @@ try{
  }
  if(!isAdmin)return send(res,401,{error:"unauthorized"});
  if(method==="GET"&&path==="/api/v1/storage"){const space=await statfs(root,{bigint:true});const totals=(await db.query("SELECT count(*)::text AS count,coalesce(sum(size_bytes),0)::text AS bytes FROM packages WHERE authorized_at IS NOT NULL")).rows[0];return send(res,200,{totalBytes:String(space.blocks*space.bsize),availableBytes:String(space.bavail*space.bsize),catalogBytes:totals.bytes,packageCount:totals.count});}
+ if(method==="GET"&&path==="/api/v1/installation-requests")return send(res,200,{requests:await listInstalls(db),mode:"manual-only"});
+ if(method==="POST"&&path==="/api/v1/installation-requests"){const {packageId,deviceId}=await body(req);if(!validUuid(packageId)||!validUuid(deviceId))return send(res,400,{error:"invalid identifier"});const request=await requestInstall(db,packageId,deviceId);return send(res,request?201:404,request??{error:"authorized package or active device not found"});}
+ const install=path.match(/^\/api\/v1\/installation-requests\/([a-f0-9-]{36})\/(cancel|report)$/);
+ if(method==="POST"&&install){if(!validUuid(install[1]))return send(res,400,{error:"invalid identifier"});let evidence:string|null=null;if(install[2]==="report"){const data=await body(req);if(typeof data.evidence!=="string"||!data.evidence.trim()||data.evidence.length>500)return send(res,400,{error:"operator evidence required"});evidence=data.evidence.trim();}const result=await updateInstall(db,install[1],install[2]==="cancel"?"cancelled":"operator_reported",evidence);return send(res,result?200:409,result??{error:"request not active"});}
+ if(method==="GET"&&path==="/api/v1/transfers/history")return send(res,200,{responses:await recentResponses(db)});
  if(method==="GET"&&path==="/api/v1/transfers/status")return send(res,200,{active:activeTransfers,completedResponses:finishedTransfers,failedResponses:failedTransfers,scope:"server responses since start"});
  if(method==="POST"&&path==="/api/v1/packages/import"){
   const {sha256}=await body(req);if(!validHash(sha256))return send(res,400,{error:"invalid hash"});
