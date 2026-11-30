@@ -73,19 +73,3 @@ jobs:
       - run: cargo install cargo-audit --locked
       - name: Strict audit of committed lock
         run: cargo audit --file apps/desktop/direct/Cargo.lock --deny warnings
-      - name: Resolve targeted upstream sha2 candidate
-        if: failure()
-        shell: bash
-        run: |
-          cp -r apps/desktop/direct "$RUNNER_TEMP/moo-sha2"
-          cd "$RUNNER_TEMP/moo-sha2"
-          cargo update -p sha2 --precise 0.11.3
-          echo LOCK_BEGIN
-          cat Cargo.lock
-          echo LOCK_END
-          cargo audit --file Cargo.lock --deny warnings
-      - if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: sha2-lock-candidate
-          path: ${{ runner.temp }}/moo-sha2/Cargo.lock
