@@ -3,6 +3,7 @@ import {randomUUID} from "node:crypto";
 import {readFile,statfs} from "node:fs/promises";
 import pg from "pg";
 import {pipeline} from "node:stream/promises";
+import {decodeArtwork} from "../../services/pkg-inspector/artwork.ts";
 import {embeddedIcon} from "../../services/pkg-inspector/entries.ts";
 import {startResponse,finishResponse,recentResponses} from "./transfer-history.ts";
 import {byteRange} from "./range.ts";
@@ -33,13 +34,13 @@ try{
   const q=await db.query("WITH consumed AS (DELETE FROM pairing_codes WHERE digest=$1 AND expires_at>now() RETURNING digest) INSERT INTO devices(id,name,token_hash) SELECT $2,$3,$4 FROM consumed RETURNING id",[digest(code),id,name.trim(),digest(secret)]);
   return q.rowCount?send(res,201,{id,token:secret}):send(res,403,{error:"invalid or expired code"});
  }
- const artwork=path.match(/^\/api\/v1\/packages\/([a-f0-9-]{36})\/artwork$/);
+ const artwork=path.match(/^\/api\/v1\/packages\/([a-f0-9-]{36})\/artwork(?:\/(rgba))?$/);
  const download=path.match(/^\/api\/v1\/packages\/([a-f0-9-]{36})\/download$/);
  if((method==="GET"&&(path==="/api/v1/catalog"||path==="/api/v1/catalog/native"))||((method==="GET"||method==="HEAD")&&download)||(method==="GET"&&artwork)){
   const credential=auth.startsWith("Bearer ")?auth.slice(7):"";
   const device=isAdmin?null:(/^[a-f0-9]{64}$/.test(credential)?(await db.query("SELECT id FROM devices WHERE token_hash=$1 AND revoked_at IS NULL",[digest(credential)])).rows[0]:null);
   if(!isAdmin&&!device)return send(res,401,{error:"unauthorized"});
-  if(artwork){const p=(await db.query("SELECT sha256,size_bytes FROM packages WHERE id::text=$1 AND authorized_at IS NOT NULL",[artwork[1]])).rows[0];if(!p)return send(res,404,{error:"not found"});const f=await openPackage(root,p.sha256,Number(p.size_bytes));try{let image;try{image=await embeddedIcon(f,Number(p.size_bytes));}catch{return send(res,422,{error:"invalid artwork"});}if(!image)return send(res,404,{error:"not found"});res.writeHead(200,{"content-type":"image/png","content-length":image.length,"cache-control":"private, no-store","x-content-type-options":"nosniff","content-security-policy":"default-src 'none'"});res.end(image);return;}finally{await f.close();}}
+  if(artwork){const p=(await db.query("SELECT sha256,size_bytes FROM packages WHERE id::text=$1 AND authorized_at IS NOT NULL",[artwork[1]])).rows[0];if(!p)return send(res,404,{error:"not found"});const f=await openPackage(root,p.sha256,Number(p.size_bytes));try{let image;try{image=await embeddedIcon(f,Number(p.size_bytes));}catch{return send(res,422,{error:"invalid artwork"});}if(!image)return send(res,404,{error:"not found"});if(artwork[2]){try{image=decodeArtwork(image);}catch{return send(res,422,{error:"unsupported artwork"});}}res.writeHead(200,{"content-type":artwork[2]?"application/octet-stream":"image/png","content-length":image.length,"cache-control":"private, no-store","x-content-type-options":"nosniff","content-security-policy":"default-src 'none'"});res.end(image);return;}finally{await f.close();}}
   if(download){
    const p=(await db.query("SELECT sha256,size_bytes FROM packages WHERE id::text=$1 AND authorized_at IS NOT NULL",[download[1]])).rows[0];
    if(!p)return send(res,404,{error:"not found"});
