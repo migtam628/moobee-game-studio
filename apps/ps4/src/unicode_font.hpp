@@ -1,6 +1,6 @@
 #pragma once
 #include <stdint.h>
-#include <string>
+#include "https.hpp" // Shared OpenOrbis libc++ POSIX declaration compatibility.
 #include <vector>
 namespace moobee {
 // Original bounded reader for the documented Unifont HEX format.
