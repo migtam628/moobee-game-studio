@@ -40,12 +40,12 @@ int main(){
    if(pending==Pending::Probe){status=session.ok?"TLS PROBE OK":"TLS PROBE FAILED";if(!session.ok){char err[96];snprintf(err,sizeof(err),"%s %d",session.reply.stage,session.reply.platformError);status=err;}}
    if(pending==Pending::Pair&&session.ok){if(!moobee::loadCredentials(path,creds))status="CREDENTIAL READ FAILED";else{jobs=moobee::NativeJobs(downloadRoot,creds.origin);queueReady=jobs.load();if(!queueReady)status="QUEUE LOAD FAILED";}}
    if(pending==Pending::Artwork){if(cover){SDL_DestroyTexture(cover);cover=nullptr;}if(session.ok){cover=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_ABGR8888,SDL_TEXTUREACCESS_STATIC,session.artwork.width,session.artwork.height);if(cover&&SDL_UpdateTexture(cover,nullptr,session.artwork.rgba.data(),session.artwork.width*4)!=0){SDL_DestroyTexture(cover);cover=nullptr;}}}
-   if(pending==Pending::Download){char progress[80];snprintf(progress,sizeof(progress),"BYTES: %llu",static_cast<unsigned long long>(session.bytes));status=session.step==moobee::Step::Verified?"VERIFIED - MANUAL INSTALL ONLY":session.ok?progress:"TRANSFER FAILED";if(queueReady){auto state=session.step==moobee::Step::Verified?moobee::JobState::Verified:session.step==moobee::Step::Failed?moobee::JobState::Failed:downloading?moobee::JobState::Running:moobee::JobState::Paused;if(!jobs.change(downloadId,state,session.bytes)){queueReady=false;downloading=false;status="QUEUE SAVE FAILED";}}if(session.step!=moobee::Step::Progress){downloading=false;downloadId.clear();}nextChunk=SDL_GetTicks()+250;}
+   if(pending==Pending::Download){char progress[80];snprintf(progress,sizeof(progress),"BYTES: %llu",static_cast<unsigned long long>(session.bytes));status=session.step==moobee::Step::Verified?"VERIFIED - MANUAL INSTALL ONLY":session.ok?progress:"TRANSFER FAILED";if(queueReady){auto state=session.step==moobee::Step::Verified?moobee::JobState::Verified:session.step==moobee::Step::Failed?moobee::JobState::Failed:downloading?moobee::JobState::Running:moobee::JobState::Paused;if(!jobs.change(downloadId,state,session.bytes)){queueReady=false;downloading=false;status="QUEUE SAVE FAILED";}}if(session.step!=moobee::Step::Progress){if(session.step==moobee::Step::Failed)downloading=false;downloadId.clear();}nextChunk=SDL_GetTicks()+250;}
    pending=Pending::None;
   }
   OrbisPadData data{};if(scePadReadState(handle,&data)<0)break;unsigned pressed=data.buttons&~previous;previous=data.buttons;
   if(pressed&ORBIS_PAD_BUTTON_OPTIONS){nav.running=false;downloading=false;}
-  if(pressed&ORBIS_PAD_BUTTON_L2){downloading=false;if(!session.busy()&&queueReady&&!downloadId.empty()){for(const auto& j:jobs.list())if(j.id==downloadId){auto bytes=j.bytes;if(!jobs.change(downloadId,moobee::JobState::Paused,bytes))queueReady=false;break;}}}
+  if(pressed&ORBIS_PAD_BUTTON_L2){downloading=false;if(!session.busy()&&queueReady&&!downloadId.empty()){for(const auto& j:jobs.list())if(j.id==downloadId){auto bytes=j.bytes;if(!jobs.change(downloadId,moobee::JobState::Paused,bytes))queueReady=false;break;}downloadId.clear();}}
   if(!session.busy()){
    if(pressed&ORBIS_PAD_BUTTON_L1)nav.previous();
    if(pressed&ORBIS_PAD_BUTTON_R1)nav.next();
@@ -63,7 +63,7 @@ int main(){
     if(pressed&ORBIS_PAD_BUTTON_DOWN){
      if(editCode){
 #if MOOBEE_EXPERIMENTAL_PAIRING
-      if(moobee::validOrigin(origin.value)&&moobee::hexToken(code.value)&&session.beginPair(origin.value,code.value,path)){pending=Pending::Pair;code.value.clear();}else status="INVALID PAIRING INPUT";
+      if(!downloading&&moobee::validOrigin(origin.value)&&moobee::hexToken(code.value)&&session.beginPair(origin.value,code.value,path)){pending=Pending::Pair;code.value.clear();}else status="INVALID PAIRING INPUT";
 #else
       status="PAIRING GATED";
 #endif
@@ -78,7 +78,7 @@ int main(){
      if(pressed&ORBIS_PAD_BUTTON_R2&&!creds.token.empty()&&!session.busy()){auto matches=moobee::searchCatalog(session.items,query.value);if(selected<matches.size()){if(queueReady&&jobs.add(matches[selected].id))status="QUEUED";else status="QUEUE ADD FAILED";}}
 #endif
     }
-   }else if(nav.page==moobee::Page::Downloads){if(pressed&ORBIS_PAD_BUTTON_UP&&jobSelected>0)jobSelected--;if(pressed&ORBIS_PAD_BUTTON_DOWN&&jobSelected+1<jobs.list().size())jobSelected++;if(queueReady&&pressed&ORBIS_PAD_BUTTON_CROSS&&jobSelected<jobs.list().size()){auto j=jobs.list()[jobSelected];if(j.state==moobee::JobState::Paused||j.state==moobee::JobState::Failed)jobs.retry(j.id);downloadId.clear();downloading=true;}if(queueReady&&(pressed&ORBIS_PAD_BUTTON_R2)){downloadId.clear();downloading=true;}
+   }else if(nav.page==moobee::Page::Downloads){if(pressed&ORBIS_PAD_BUTTON_UP&&jobSelected>0)jobSelected--;if(pressed&ORBIS_PAD_BUTTON_DOWN&&jobSelected+1<jobs.list().size())jobSelected++;if(queueReady&&!downloading&&(pressed&ORBIS_PAD_BUTTON_CROSS)&&jobSelected<jobs.list().size()){auto j=jobs.list()[jobSelected];if(j.state==moobee::JobState::Paused||j.state==moobee::JobState::Failed)jobs.retry(j.id);downloadId.clear();downloading=true;}if(queueReady&&!downloading&&(pressed&ORBIS_PAD_BUTTON_R2)){downloadId.clear();downloading=true;}
    }else{if(pressed&ORBIS_PAD_BUTTON_LEFT)nav.previous();if(pressed&ORBIS_PAD_BUTTON_RIGHT)nav.next();}
    if(pressed&ORBIS_PAD_BUTTON_CIRCLE){detail=false;search=false;nav.back();}
   }
