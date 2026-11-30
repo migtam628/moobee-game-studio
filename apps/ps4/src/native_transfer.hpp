@@ -3,6 +3,6 @@
 #include "credentials.hpp"
 namespace moobee {
 bool nativeManifest(const std::string& body,const std::string& root,Stage& result);
-enum class Step {Failed,Progress,Verified};
+enum class Step {Failed,Progress,Verified,Retryable,Paused};
 Step nativeDownloadStep(const Credentials& creds,const std::string& id,const std::string& root,uint64_t& bytes,CancelCheck cancel=nullptr,void* context=nullptr);
 }
