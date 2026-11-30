@@ -11,6 +11,8 @@ extern "C" int32_t receiveTimeout(int32_t,uint32_t) __asm__("sceHttpSetRecvTimeO
 extern "C" int32_t sslTerminate(int32_t) __asm__("sceSslTerm");
 namespace moobee {
 namespace {
+bool packageId(const std::string& id){if(id.size()!=36)return false;for(size_t i=0;i<36;i++){char c=id[i];if(i==8||i==13||i==18||i==23){if(c!='-')return false;}else if(!((c>='a'&&c<='f')||(c>='0'&&c<='9')))return false;}return true;}
+bool extraPath(const std::string& path){const std::string transfer="/api/v1/native-transfer/",art="/api/v1/packages/";if(path.compare(0,art.size(),art)==0){auto rest=path.substr(art.size());return rest.size()==36+13&&packageId(rest.substr(0,36))&&rest.substr(36)=="/artwork/rgba";}if(path.compare(0,transfer.size(),transfer)!=0)return false;auto rest=path.substr(transfer.size());if(rest.size()<45||!packageId(rest.substr(0,36)))return false;auto tail=rest.substr(36);if(tail=="/manifest")return true;if(tail.compare(0,7,"/chunk/")!=0)return false;auto slash=tail.find('/',7);if(slash==std::string::npos||slash==7||slash-7>16||!hexToken(tail.substr(slash+1)))return false;for(size_t i=7;i<slash;i++)if(tail[i]<'0'||tail[i]>'9')return false;return true;}
 struct Context {
  int pool=-1,ssl=-1,http=-1,tpl=-1,conn=-1,req=-1;bool net=false;
  ~Context(){if(req>=0)sceHttpDeleteRequest(req);if(conn>=0)sceHttpDeleteConnection(conn);if(tpl>=0)sceHttpDeleteTemplate(tpl);if(http>=0)sceHttpTerm(http);if(ssl>=0)sslTerminate(ssl);if(pool>=0)sceNetPoolDestroy(pool);if(net)sceNetTerm();}
@@ -18,7 +20,7 @@ struct Context {
 }
 bool httpsRequest(const std::string& origin,const std::string& path,const std::string& token,const std::string& post,Reply& reply){
  reply=Reply{};
- if(!validOrigin(origin)||(path!="/api/v1/devices/pair"&&path!="/api/v1/health"&&path!="/api/v1/catalog"&&path!="/api/v1/catalog/native"&&path!="/api/v1/health")||(!token.empty()&&!hexToken(token))||post.size()>1024)return false;
+ if(!validOrigin(origin)||(path!="/api/v1/devices/pair"&&path!="/api/v1/health"&&path!="/api/v1/catalog"&&path!="/api/v1/catalog/native"&&path!="/api/v1/health"&&!extraPath(path))||(!token.empty()&&!hexToken(token))||post.size()>1024)return false;
  if(path=="/api/v1/health"&&(!post.empty()||!token.empty()))return false;
  if((path=="/api/v1/devices/pair"&&(post.empty()||!token.empty()))||(path!="/api/v1/devices/pair"&&(!post.empty()||token.empty())))return false;
  reply.stage="network";Context c;if(sceNetInit()<0)return false;c.net=true;
