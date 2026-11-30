@@ -1,0 +1,19 @@
+name: Desktop compile check
+on:
+  pull_request:
+    paths: ['apps/desktop/gui/**', '.github/workflows/desktop-check.yml']
+permissions:
+  contents: read
+jobs:
+  desktop-check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
+      - run: node --check apps/desktop/gui/frontend/app.js
+      - run: cargo check --manifest-path apps/desktop/gui/src-tauri/Cargo.toml
+      - run: cargo test --manifest-path apps/desktop/gui/src-tauri/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-lock-review
+          path: apps/desktop/gui/src-tauri/Cargo.lock
