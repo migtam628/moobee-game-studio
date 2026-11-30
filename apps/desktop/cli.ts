@@ -1,5 +1,5 @@
 import {Queue} from "../transfer/queue.ts";
-import {acquireQueue,requestStop,writerStatus} from "./coordination.ts";
+import {acquireQueue,requestStop,writerStatus,quarantineStaleWriter} from "./coordination.ts";
 import {resolve} from "node:path";
 const origin=new URL(process.env.MOOBEE_ORIGIN??"");
 if(origin.username||origin.password||origin.pathname!=="/"||origin.search||origin.hash||!(origin.protocol==="https:"||origin.protocol==="http:"&&["localhost","127.0.0.1","[::1]"].includes(origin.hostname)))throw Error("configure a trusted server origin");
@@ -8,6 +8,7 @@ if(!/^[a-f0-9]{64}$/.test(token))throw Error("paired device token required");
 const workers=Number(process.env.MOOBEE_WORKERS??"2"),limit=Number(process.env.MOOBEE_BYTES_PER_SECOND??"0");
 const root=resolve(process.env.MOOBEE_QUEUE??"./private-queue");const [cmd,id]=process.argv.slice(2);
 if(cmd==="writer-status"){console.log(await writerStatus(root));process.exit(0);}
+if(cmd==="recover-stale"){console.log(await quarantineStaleWriter(root,id==="--confirm"));process.exit(0);}
 if(cmd==="pause"){await requestStop(root);process.exit(0);}
 const lease=await acquireQueue(root);try{
 const q=new Queue(root,limit,workers,origin.origin);await q.load();
@@ -19,6 +20,6 @@ else if(cmd==="add"){
  console.log(await q.add({url:origin.origin+"/api/v1/packages/"+id+"/download",size:Number(p.size_bytes),sha256:p.sha256}));
 }else if(cmd==="resume"&&id)await q.resume(id);
 else if(cmd==="run"){let stopping=false;process.once("SIGINT",()=>{stopping=true;q.pause();});const timer=setInterval(()=>{void lease.stopped().then(v=>{if(v){stopping=true;q.pause();}}).catch(()=>{stopping=true;q.pause();});},250);try{while(!stopping){const ran=await Promise.all(Array.from({length:workers},()=>q.runNext(token)));if(!ran.some(Boolean))break;}}finally{clearInterval(timer);}console.log(JSON.stringify(q.list(),null,2));}
-else throw Error("usage: list | add UUID | resume UUID | run | pause | writer-status");
+else throw Error("usage: list | add UUID | resume UUID | run | pause | writer-status | recover-stale --confirm");
 
 }finally{await lease.release();}
