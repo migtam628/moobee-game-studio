@@ -1,0 +1,3 @@
+#include "../src/catalog.hpp"
+#include <cassert>
+int main(){std::string row="00000000-0000-4000-8000-000000000001\tHomebrew Test\n";std::vector<moobee::CatalogItem> items;assert(moobee::parseCatalog("MOOBEE1\n"+row,items));assert(items.size()==1);assert(moobee::searchCatalog(items,"TEST").size()==1);assert(moobee::searchCatalog(items,"missing").empty());assert(!moobee::parseCatalog("MOOBEE1\n"+row+row,items));assert(items.empty());assert(!moobee::parseCatalog("MOOBEE1\ninvalid\tx\n",items));assert(moobee::parseCatalog("MOOBEE1\n",items));}
