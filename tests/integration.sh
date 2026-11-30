@@ -95,3 +95,13 @@ curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$progress" | jq -e 'any(.tran
 
 test "$(curl -s -o /dev/null -w '%{http_code}' "$base/catalog/native/v2")" = 401
 curl -fsS -H "Authorization: Bearer $desktop_token" "$base/catalog/native/v2" | grep -F "CI synthetic fixture"
+
+# Versioned remote pause/resume commands are persistent and device scoped.
+ctl="$nt/control"
+test "$(curl -s -o /dev/null -w '%{http_code}' "$ctl")" = 401
+test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ADMIN_TOKEN" "$ctl")" = 403
+revision="$(curl -fsS -H "Authorization: Bearer $desktop_token" "$ctl" | sed -n '2p')"
+test "$revision" = 2
+test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $desktop_token" -H 'Content-Type: application/json' -d '{"revision":1}' "$ctl")" = 409
+curl -fsS -X POST -H "Authorization: Bearer $desktop_token" -H 'Content-Type: application/json' -d '{"revision":2}' "$ctl"
+curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$progress" | jq -e 'any(.transfers[];.command_revision=="2" and .command_seen=="2")'
