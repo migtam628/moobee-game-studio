@@ -43,6 +43,7 @@ jobs:
         run: |
           cargo metadata --locked --manifest-path apps/desktop/direct/Cargo.toml --format-version 1 > "$RUNNER_TEMP/metadata.json"
           python scripts/desktop-notices.py "$RUNNER_TEMP/metadata.json" "$RUNNER_TEMP/desktop-notices"
+          python -c 'import json,os,pathlib; p=pathlib.Path(os.environ["RUNNER_TEMP"])/"desktop-notices"; full=json.loads((p/"inventory.json").read_text(encoding="utf-8")); review=json.loads((p/"manual-review.json").read_text(encoding="utf-8")); assert review==[x for x in full if x["needs_manual_review"]]; print("NOTICE_JSON_VALIDATED")'
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-notices-review
