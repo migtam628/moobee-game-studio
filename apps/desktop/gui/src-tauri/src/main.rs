@@ -25,6 +25,12 @@ fn queue_summary() -> Result<Vec<Value>,String> {
  if data.len()>1_048_576 {return Err("queue too large".into());}
  summarize(serde_json::from_slice(&data).map_err(|_|"invalid queue JSON")?)
 }
-fn main(){tauri::Builder::default().invoke_handler(tauri::generate_handler![queue_summary]).run(tauri::generate_context!()).expect("desktop runtime failed");}
+fn valid_id(s:&str)->bool{s.len()==36&&s.bytes().enumerate().all(|(i,c)|if [8,13,18,23].contains(&i){c==b'-'}else{c.is_ascii_digit()||(b'a'..=b'f').contains(&c)})}
+#[tauri::command]
+async fn queue_control(action:String,id:Option<String>)->Result<(),String>{
+ let args=match action.as_str(){"run"|"pause" if id.is_none()=>vec![action],"add"|"resume" if id.as_deref().map(valid_id)==Some(true)=>vec![action,id.unwrap()],_=>return Err("invalid operation".into())};
+ tauri::async_runtime::spawn_blocking(move||{let node=std::env::var_os("MOOBEE_NODE").map(PathBuf::from).ok_or("node path not configured")?;let cli=std::env::var_os("MOOBEE_CLI").map(PathBuf::from).ok_or("CLI path not configured")?;if !node.is_absolute()||!cli.is_absolute()||!node.is_file()||!cli.is_file(){return Err("invalid configured paths".into());}let result=std::process::Command::new(node).arg("--experimental-strip-types").arg(cli).args(args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().map_err(|_|"CLI unavailable")?;if !result.success(){return Err("operation failed".into());}Ok(())}).await.map_err(|_|"worker failed")?
+}
+fn main(){tauri::Builder::default().invoke_handler(tauri::generate_handler![queue_summary,queue_control]).run(tauri::generate_context!()).expect("desktop runtime failed");}
 #[cfg(test)]
 mod tests {use super::*;#[test]fn excludes_secrets(){let v=json!([{"id":"00000000-0000-4000-8000-000000000001","status":"queued","job":{"size":128,"url":"https://private.example","token":"secret"}}]);let x=summarize(v).unwrap();assert!(x[0].get("token").is_none());assert!(x[0].get("job").is_none());}}
