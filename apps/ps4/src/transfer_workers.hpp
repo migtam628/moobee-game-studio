@@ -18,13 +18,14 @@ public:
  void pause(){enabled=false;for(auto& s:slots)if(s.worker.busy())s.worker.cancel();}
  void join(){pause();for(auto& s:slots)s.worker.join();}
  void tick(NativeJobs& jobs,bool& ready,const Credentials& c,const std::string& root,uint32_t rate,uint32_t now,std::string& status){
+  if(!ready)pause();
   for(auto& s:slots){
    if(s.worker.poll()){
-    auto result=s.worker.step;auto bytes=s.worker.bytes;
+    auto result=s.worker.step;auto bytes=s.worker.bytes;const uint32_t pace=pacingDelay(bytes>=s.before?bytes-s.before:0,workerRate(rate,Count),now-s.started);s.due=now+pace;
     if(result==Step::Verified){update(jobs,s.id,JobState::Verified,bytes,ready);status="VERIFIED - MANUAL INSTALL ONLY";s.id.clear();}
     else if(!enabled||s.worker.wasCancelled()||result==Step::Paused){update(jobs,s.id,JobState::Paused,bytes,ready);status="PAUSED";s.id.clear();}
-    else if(result==Step::Progress){update(jobs,s.id,JobState::Running,bytes,ready);status="TRANSFERRING";s.due=now+pacingDelay(bytes>=s.before?bytes-s.before:0,workerRate(rate,Count),now-s.started);}
-    else {if(update(jobs,s.id,JobState::Failed,bytes,ready)&&result==Step::Retryable){unsigned attempts=0;for(const auto& j:jobs.list())if(j.id==s.id)attempts=j.attempts;if(jobs.retry(s.id)&&update(jobs,s.id,JobState::Running,bytes,ready)){s.due=now+retryDelay(attempts);status="RETRY WAIT";continue;}else status="TRANSFER FAILED";}else status="TRANSFER FAILED";s.id.clear();}
+    else if(result==Step::Progress){update(jobs,s.id,JobState::Running,bytes,ready);status="TRANSFERRING";s.due=now+pace;}
+    else {if(update(jobs,s.id,JobState::Failed,bytes,ready)&&result==Step::Retryable){unsigned attempts=0;for(const auto& j:jobs.list())if(j.id==s.id)attempts=j.attempts;if(jobs.retry(s.id)&&update(jobs,s.id,JobState::Running,bytes,ready)){const uint32_t backoff=retryDelay(attempts);s.due=now+(backoff>pace?backoff:pace);status="RETRY WAIT";continue;}else status="TRANSFER FAILED";}else status="TRANSFER FAILED";s.id.clear();}
    }
    if(s.worker.busy())continue;
    if(!ready||!enabled){if(!s.id.empty()&&ready){uint64_t bytes=0;for(const auto& j:jobs.list())if(j.id==s.id)bytes=j.bytes;update(jobs,s.id,JobState::Paused,bytes,ready);}s.id.clear();continue;}
