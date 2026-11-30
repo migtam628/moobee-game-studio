@@ -32,6 +32,8 @@ test:
 	./handoff-test
 	$(CXX) -std=c++17 -Wall -Wextra -Werror tests/prefs.cpp src/prefs.cpp src/jobs.cpp -o prefs-test
 	./prefs-test
+	$(CXX) -std=c++17 -Wall -Wextra -Werror tests/ack_outbox.cpp src/ack_outbox.cpp src/jobs.cpp -o ack-outbox-test
+	./ack-outbox-test
 native-object:
 	test -n "$(OO_PS4_TOOLCHAIN)"
 	clang++-18 --target=x86_64-pc-freebsd12-elf -std=c++17 -fPIC -funwind-tables -isysroot "$(OO_PS4_TOOLCHAIN)" -isystem "$(OO_PS4_TOOLCHAIN)/include" -isystem "$(OO_PS4_TOOLCHAIN)/include/c++/v1" -DMOOBEE_EXPERIMENTAL_PAIRING=$(PAIRING) -c src/native.cpp -o native.o
@@ -55,5 +57,7 @@ native-object:
 
 	clang++-18 --target=x86_64-pc-freebsd12-elf -std=c++17 -fPIC -funwind-tables -isysroot "$(OO_PS4_TOOLCHAIN)" -isystem "$(OO_PS4_TOOLCHAIN)/include" -isystem "$(OO_PS4_TOOLCHAIN)/include/c++/v1" -c src/prefs.cpp -o prefs.o
 
+	clang++-18 --target=x86_64-pc-freebsd12-elf -std=c++17 -fPIC -funwind-tables -isysroot "$(OO_PS4_TOOLCHAIN)" -isystem "$(OO_PS4_TOOLCHAIN)/include" -isystem "$(OO_PS4_TOOLCHAIN)/include/c++/v1" -c src/ack_outbox.cpp -o ack_outbox.o
+
 native-link: native-object
-	ld.lld-18 -m elf_x86_64 -pie --script "$(OO_PS4_TOOLCHAIN)/link.x" --eh-frame-hdr -L"$(OO_PS4_TOOLCHAIN)/lib" native.o https.o credentials.o pairing.o catalog.o catalog_network.o session.o staging.o manifest.o native_transfer.o jobs.o prefs.o -lc -lkernel -lc++ -lSceUserService -lSceVideoOut -lSceAudioOut -lScePad -lSceSysmodule -lSceFreeType -lSDL2 -lSceNet -lSceHttp -lSceSsl "$(OO_PS4_TOOLCHAIN)/lib/crt1.o" -o native.elf
+	ld.lld-18 -m elf_x86_64 -pie --script "$(OO_PS4_TOOLCHAIN)/link.x" --eh-frame-hdr -L"$(OO_PS4_TOOLCHAIN)/lib" native.o https.o credentials.o pairing.o catalog.o catalog_network.o session.o staging.o manifest.o native_transfer.o jobs.o prefs.o ack_outbox.o -lc -lkernel -lc++ -lSceUserService -lSceVideoOut -lSceAudioOut -lScePad -lSceSysmodule -lSceFreeType -lSDL2 -lSceNet -lSceHttp -lSceSsl "$(OO_PS4_TOOLCHAIN)/lib/crt1.o" -o native.elf
