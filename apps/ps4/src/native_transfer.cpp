@@ -45,8 +45,8 @@ Step nativeDownloadStep(const Credentials& creds,const std::string& id,const std
  if(bytes==job.size){if(!finalizeStage(job,cancel,context))return Step::Failed;return report(creds,prefix,job,bytes,true,cancel,context);}
  if(paused){if(bytes>0&&!reconciled){const auto result=report(creds,prefix,job,bytes,false,cancel,context);if(result!=Step::Progress)return result;}return Step::Paused;}
 const auto capacity=reservation.capacity(job,bytes);if(capacity==Capacity::Contended)return Step::Contended;if(capacity!=Capacity::Available)return Step::Failed;
- char offset[32];snprintf(offset,sizeof(offset),"%llu",static_cast<unsigned long long>(bytes));if(!httpsRequest(creds.origin,prefix+"/chunk/"+offset+"/"+job.hash,creds.token,"",reply,cancel,context)){if(payloadBytes)*payloadBytes=reply.body.size();return failure(reply);}
- if(payloadBytes)*payloadBytes=reply.body.size();uint64_t expected=job.size-bytes;if(expected>256*1024)expected=256*1024;
+ char offset[32];snprintf(offset,sizeof(offset),"%llu",static_cast<unsigned long long>(bytes));if(!httpsRequest(creds.origin,prefix+"/chunk/"+offset+"/"+job.hash,creds.token,"",reply,cancel,context)){if(payloadBytes)*payloadBytes=reply.receivedBytes;return failure(reply);}
+ if(payloadBytes)*payloadBytes=reply.receivedBytes;uint64_t expected=job.size-bytes;if(expected>256*1024)expected=256*1024;
  if((cancel&&cancel(context))||reply.body.size()!=expected||!appendStage(job,bytes,reply.body))return Step::Failed;
  bytes+=expected;if(bytes==job.size){if(!finalizeStage(job,cancel,context))return Step::Failed;return report(creds,prefix,job,bytes,true,cancel,context);}return report(creds,prefix,job,bytes,false,cancel,context);
 }
