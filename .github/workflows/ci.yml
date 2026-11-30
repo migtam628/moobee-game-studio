@@ -44,7 +44,7 @@ jobs:
           header="$(find /tmp/oo -path '*/include/orbis/Pad.h' -print -quit)"
           test -n "$header"
           echo "OO_PS4_TOOLCHAIN=${header%/include/orbis/Pad.h}" >> "$GITHUB_ENV"
-      - run: make -C apps/ps4 native-link
+      - run: make -C apps/ps4 PAIRING=1 native-link
   integration:
     runs-on: ubuntu-24.04
     steps:
