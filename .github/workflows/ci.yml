@@ -24,6 +24,9 @@ jobs:
             package-lock.json
             /tmp/sbom.json
       - run: npm test
+      - name: Stream synthetic 2 GiB resume benchmark
+        timeout-minutes: 5
+        run: node --experimental-strip-types tests/stream-benchmark.ts
       - run: npm run build
       - run: npm audit --audit-level=high
   native-host:
@@ -44,7 +47,7 @@ jobs:
           header="$(find /tmp/oo -path '*/include/orbis/Pad.h' -print -quit)"
           test -n "$header"
           echo "OO_PS4_TOOLCHAIN=${header%/include/orbis/Pad.h}" >> "$GITHUB_ENV"
-      - run: make -C apps/ps4 PAIRING=1 native-link
+      - run: make -C apps/ps4 PAIRING=1 CONCURRENT=1 native-link
   integration:
     runs-on: ubuntu-24.04
     steps:
