@@ -5,6 +5,7 @@
 #include <orbis/Ssl.h>
 #include <orbis/Sysmodule.h>
 #include <stdint.h>
+#include <SDL2/SDL.h>
 // OpenOrbis v0.5.4 declares these exports without arguments; use the
 // independently documented ABI. See docs/SPRINT_004.md.
 extern "C" int32_t redirectOption(int32_t,int32_t) __asm__("sceHttpSetAutoRedirect");
@@ -14,12 +15,25 @@ namespace moobee {
 namespace {
 bool packageId(const std::string& id){if(id.size()!=36)return false;for(size_t i=0;i<36;i++){char c=id[i];if(i==8||i==13||i==18||i==23){if(c!='-')return false;}else if(!((c>='a'&&c<='f')||(c>='0'&&c<='9')))return false;}return true;}
 bool extraPath(const std::string& path){const std::string transfer="/api/v1/native-transfer/",art="/api/v1/packages/";if(path.compare(0,art.size(),art)==0){auto rest=path.substr(art.size());return rest.size()==36+13&&packageId(rest.substr(0,36))&&rest.substr(36)=="/artwork/rgba";}if(path.compare(0,transfer.size(),transfer)!=0)return false;auto rest=path.substr(transfer.size());if(rest.size()<40||!packageId(rest.substr(0,36)))return false;auto tail=rest.substr(36);if(tail=="/manifest"||tail=="/ack"||tail=="/control")return true;if(tail.compare(0,7,"/chunk/")!=0)return false;auto slash=tail.find('/',7);if(slash==std::string::npos||slash==7||slash-7>16||!hexToken(tail.substr(slash+1)))return false;for(size_t i=7;i<slash;i++)if(tail[i]<'0'||tail[i]>'9')return false;return true;}
+struct NetworkOwner {
+ SDL_mutex* mutex=nullptr;unsigned users=0,modules=0;bool net=false;
+ const OrbisSysModuleInternal ids[3]={ORBIS_SYSMODULE_INTERNAL_NET,ORBIS_SYSMODULE_INTERNAL_SSL,ORBIS_SYSMODULE_INTERNAL_HTTP};
+ void cleanup(){if(net){sceNetTerm();net=false;}while(modules)sceSysmoduleUnloadModuleInternal(ids[--modules]);}
+ bool acquire(int& error){if(!mutex||SDL_LockMutex(mutex)!=0)return false;
+  if(users>=4){SDL_UnlockMutex(mutex);return false;}
+  if(!users&&!net){for(auto id:ids){error=int32_t(sceSysmoduleLoadModuleInternal(id));if(error<0){cleanup();SDL_UnlockMutex(mutex);return false;}++modules;}error=sceNetInit();if(error<0){cleanup();SDL_UnlockMutex(mutex);return false;}net=true;}
+  ++users;SDL_UnlockMutex(mutex);return true;
+ }
+ void release(){if(!mutex||SDL_LockMutex(mutex)!=0)return;if(users)--users;SDL_UnlockMutex(mutex);}
+};
+NetworkOwner sharedNetwork;
 struct Context {
- int pool=-1,ssl=-1,http=-1,tpl=-1,conn=-1,req=-1;bool net=false;unsigned modules=0;
- bool loadModules(int& error){const OrbisSysModuleInternal ids[]={ORBIS_SYSMODULE_INTERNAL_NET,ORBIS_SYSMODULE_INTERNAL_SSL,ORBIS_SYSMODULE_INTERNAL_HTTP};for(auto id:ids){error=int32_t(sceSysmoduleLoadModuleInternal(id));if(error<0)return false;++modules;}return true;}
- ~Context(){if(req>=0)sceHttpDeleteRequest(req);if(conn>=0)sceHttpDeleteConnection(conn);if(tpl>=0)sceHttpDeleteTemplate(tpl);if(http>=0)sceHttpTerm(http);if(ssl>=0)sslTerminate(ssl);if(pool>=0)sceNetPoolDestroy(pool);if(net)sceNetTerm();const OrbisSysModuleInternal ids[]={ORBIS_SYSMODULE_INTERNAL_NET,ORBIS_SYSMODULE_INTERNAL_SSL,ORBIS_SYSMODULE_INTERNAL_HTTP};while(modules)sceSysmoduleUnloadModuleInternal(ids[--modules]);}
+ int pool=-1,ssl=-1,http=-1,tpl=-1,conn=-1,req=-1;bool acquired=false;
+ ~Context(){if(req>=0)sceHttpDeleteRequest(req);if(conn>=0)sceHttpDeleteConnection(conn);if(tpl>=0)sceHttpDeleteTemplate(tpl);if(http>=0)sceHttpTerm(http);if(ssl>=0)sslTerminate(ssl);if(pool>=0)sceNetPoolDestroy(pool);if(acquired)sharedNetwork.release();}
 };
 }
+bool initializeNetworkOwner(){if(sharedNetwork.mutex)return false;sharedNetwork.mutex=SDL_CreateMutex();return sharedNetwork.mutex!=nullptr;}
+void shutdownNetworkOwner(){auto m=sharedNetwork.mutex;if(!m)return;if(SDL_LockMutex(m)!=0)return;if(sharedNetwork.users){SDL_UnlockMutex(m);return;}sharedNetwork.cleanup();sharedNetwork.mutex=nullptr;SDL_UnlockMutex(m);SDL_DestroyMutex(m);}
 bool httpsRequest(const std::string& origin,const std::string& path,const std::string& token,const std::string& post,Reply& reply,CancelCheck cancel,void* context){
  reply=Reply{};auto stopped=[&](){if(cancel&&cancel(context)){reply.stage="cancelled";reply.body.clear();return true;}return false;};if(stopped())return false;
  if(!validOrigin(origin)||(path!="/api/v1/devices/pair"&&path!="/api/v1/health"&&path!="/api/v1/catalog"&&path!="/api/v1/catalog/native"&&path!="/api/v1/catalog/native/v2"&&!extraPath(path))||(!token.empty()&&!hexToken(token))||post.size()>1024)return false;
@@ -27,7 +41,7 @@ bool httpsRequest(const std::string& origin,const std::string& path,const std::s
  const bool ack=path.compare(0,24,"/api/v1/native-transfer/")==0&&((path.size()==24+36+4&&path.substr(path.size()-4)=="/ack")||(path.size()==24+36+8&&path.substr(path.size()-8)=="/control"&&!post.empty()));
  if(ack&&(post.empty()||token.empty()))return false;
  if((path=="/api/v1/devices/pair"&&(post.empty()||!token.empty()))||(path!="/api/v1/devices/pair"&&path!="/api/v1/health"&&!ack&&(!post.empty()||token.empty())))return false;
- reply.stage="modules";Context c;if(!c.loadModules(reply.platformError))return false;reply.stage="network";reply.platformError=sceNetInit();if(reply.platformError<0)return false;c.net=true;
+ reply.stage="shared-network";Context c;if(!sharedNetwork.acquire(reply.platformError))return false;c.acquired=true;
  if(stopped())return false;reply.stage="network-pool";c.pool=sceNetPoolCreate("moobee",256*1024,0);if(c.pool<0){reply.platformError=c.pool;return false;}
  reply.stage="ssl-init";c.ssl=sceSslInit(256*1024);if(c.ssl<0){reply.platformError=c.ssl;return false;}
  reply.stage="http-init";c.http=sceHttpInit(c.pool,c.ssl,256*1024);if(c.http<0){reply.platformError=c.http;return false;}
