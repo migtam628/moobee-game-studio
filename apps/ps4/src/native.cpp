@@ -1,4 +1,5 @@
 #include "session.hpp"
+#include "jobs.hpp"
 #include "editor.hpp"
 #include "navigation.hpp"
 #include "labels.hpp"
@@ -27,24 +28,24 @@ int main(){
  moobee::Navigation nav;moobee::Session session;moobee::Credentials creds;
  moobee::Editor origin("abcdefghijklmnopqrstuvwxyz0123456789.-:/",260),code("0123456789abcdef",64),query("abcdefghijklmnopqrstuvwxyz0123456789 -",64);
  origin.value="https://";bool spanish=false,editCode=false,search=false,detail=false;size_t selected=0;
- const std::string dir="/data/moobee-game-studio",path=dir+"/credentials",downloadRoot=dir+"/downloads";std::string downloadId;bool downloading=false;SDL_Texture* cover=nullptr;std::string status="OFFLINE";
+ const std::string dir="/data/moobee-game-studio",path=dir+"/credentials",downloadRoot=dir+"/downloads";std::string downloadId;bool downloading=false;moobee::NativeJobs jobs(downloadRoot,"");bool queueReady=false;uint32_t nextChunk=0;size_t jobSelected=0;SDL_Texture* cover=nullptr;std::string status="OFFLINE";
  enum class Pending{None,Probe,Pair,Catalog,Artwork,Download};Pending pending=Pending::None;
 #if MOOBEE_EXPERIMENTAL_PAIRING
- mkdir(dir.c_str(),0700);mkdir(downloadRoot.c_str(),0700);if(moobee::loadCredentials(path,creds))origin.value=creds.origin;
+ mkdir(dir.c_str(),0700);mkdir(downloadRoot.c_str(),0700);if(moobee::loadCredentials(path,creds)){origin.value=creds.origin;jobs=moobee::NativeJobs(downloadRoot,creds.origin);queueReady=jobs.load();}
 #endif
  unsigned previous=0;
  while(nav.running){
   if(session.poll()){
    status=session.ok?"OK":"FAILED";
    if(pending==Pending::Probe){status=session.ok?"TLS PROBE OK":"TLS PROBE FAILED";if(!session.ok){char err[96];snprintf(err,sizeof(err),"%s %d",session.reply.stage,session.reply.platformError);status=err;}}
-   if(pending==Pending::Pair&&session.ok){if(!moobee::loadCredentials(path,creds))status="CREDENTIAL READ FAILED";}
+   if(pending==Pending::Pair&&session.ok){if(!moobee::loadCredentials(path,creds))status="CREDENTIAL READ FAILED";else{jobs=moobee::NativeJobs(downloadRoot,creds.origin);queueReady=jobs.load();if(!queueReady)status="QUEUE LOAD FAILED";}}
    if(pending==Pending::Artwork){if(cover){SDL_DestroyTexture(cover);cover=nullptr;}if(session.ok){cover=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_ABGR8888,SDL_TEXTUREACCESS_STATIC,session.artwork.width,session.artwork.height);if(cover&&SDL_UpdateTexture(cover,nullptr,session.artwork.rgba.data(),session.artwork.width*4)!=0){SDL_DestroyTexture(cover);cover=nullptr;}}}
-   if(pending==Pending::Download){char progress[80];snprintf(progress,sizeof(progress),"BYTES: %llu",static_cast<unsigned long long>(session.bytes));status=session.step==moobee::Step::Verified?"VERIFIED - MANUAL INSTALL ONLY":session.ok?progress:"TRANSFER FAILED";if(session.step!=moobee::Step::Progress)downloading=false;}
+   if(pending==Pending::Download){char progress[80];snprintf(progress,sizeof(progress),"BYTES: %llu",static_cast<unsigned long long>(session.bytes));status=session.step==moobee::Step::Verified?"VERIFIED - MANUAL INSTALL ONLY":session.ok?progress:"TRANSFER FAILED";if(queueReady){auto state=session.step==moobee::Step::Verified?moobee::JobState::Verified:session.step==moobee::Step::Failed?moobee::JobState::Failed:downloading?moobee::JobState::Running:moobee::JobState::Paused;if(!jobs.change(downloadId,state,session.bytes)){queueReady=false;downloading=false;status="QUEUE SAVE FAILED";}}if(session.step!=moobee::Step::Progress){downloading=false;downloadId.clear();}nextChunk=SDL_GetTicks()+250;}
    pending=Pending::None;
   }
   OrbisPadData data{};if(scePadReadState(handle,&data)<0)break;unsigned pressed=data.buttons&~previous;previous=data.buttons;
   if(pressed&ORBIS_PAD_BUTTON_OPTIONS){nav.running=false;downloading=false;}
-  if(pressed&ORBIS_PAD_BUTTON_L2)downloading=false;
+  if(pressed&ORBIS_PAD_BUTTON_L2){downloading=false;if(!session.busy()&&queueReady&&!downloadId.empty()){for(const auto& j:jobs.list())if(j.id==downloadId){auto bytes=j.bytes;if(!jobs.change(downloadId,moobee::JobState::Paused,bytes))queueReady=false;break;}}}
   if(!session.busy()){
    if(pressed&ORBIS_PAD_BUTTON_L1)nav.previous();
    if(pressed&ORBIS_PAD_BUTTON_R1)nav.next();
@@ -57,7 +58,7 @@ int main(){
     if(pressed&ORBIS_PAD_BUTTON_TRIANGLE)editCode=!editCode;
     if(pressed&ORBIS_PAD_BUTTON_UP)spanish=!spanish;
 #if MOOBEE_EXPERIMENTAL_PAIRING
-    if(pressed&ORBIS_PAD_BUTTON_R2){downloading=false;creds.token.clear();code.value.clear();session.items.clear();status=moobee::forgetCredentials(path)?"CREDENTIALS REMOVED":"CREDENTIAL REMOVE FAILED";}
+    if(pressed&ORBIS_PAD_BUTTON_R2){downloading=false;creds.token.clear();queueReady=false;downloadId.clear();code.value.clear();session.items.clear();status=moobee::forgetCredentials(path)?"CREDENTIALS REMOVED":"CREDENTIAL REMOVE FAILED";}
 #endif
     if(pressed&ORBIS_PAD_BUTTON_DOWN){
      if(editCode){
@@ -74,13 +75,14 @@ int main(){
     else {if(pressed&ORBIS_PAD_BUTTON_UP&&selected>0){selected--;if(cover){SDL_DestroyTexture(cover);cover=nullptr;}}if(pressed&ORBIS_PAD_BUTTON_DOWN){selected++;if(cover){SDL_DestroyTexture(cover);cover=nullptr;}}if(pressed&ORBIS_PAD_BUTTON_CROSS){detail=!detail;if(cover){SDL_DestroyTexture(cover);cover=nullptr;}}
 #if MOOBEE_EXPERIMENTAL_PAIRING
      if(pressed&ORBIS_PAD_BUTTON_SQUARE&&!creds.token.empty()){auto matches=moobee::searchCatalog(session.items,query.value);if(detail&&selected<matches.size()){if(session.beginArtwork(creds,matches[selected].id))pending=Pending::Artwork;}else if(session.beginCatalog(creds)){pending=Pending::Catalog;selected=0;}}
-     if(pressed&ORBIS_PAD_BUTTON_R2&&!creds.token.empty()&&!session.busy()){auto matches=moobee::searchCatalog(session.items,query.value);if(selected<matches.size()){downloadId=matches[selected].id;downloading=true;}}
+     if(pressed&ORBIS_PAD_BUTTON_R2&&!creds.token.empty()&&!session.busy()){auto matches=moobee::searchCatalog(session.items,query.value);if(selected<matches.size()){if(queueReady&&jobs.add(matches[selected].id))status="QUEUED";else status="QUEUE ADD FAILED";}}
 #endif
     }
+   }else if(nav.page==moobee::Page::Downloads){if(pressed&ORBIS_PAD_BUTTON_UP&&jobSelected>0)jobSelected--;if(pressed&ORBIS_PAD_BUTTON_DOWN&&jobSelected+1<jobs.list().size())jobSelected++;if(queueReady&&pressed&ORBIS_PAD_BUTTON_CROSS&&jobSelected<jobs.list().size()){auto j=jobs.list()[jobSelected];if(j.state==moobee::JobState::Paused||j.state==moobee::JobState::Failed)jobs.retry(j.id);downloadId.clear();downloading=true;}if(queueReady&&(pressed&ORBIS_PAD_BUTTON_R2)){downloadId.clear();downloading=true;}
    }else{if(pressed&ORBIS_PAD_BUTTON_LEFT)nav.previous();if(pressed&ORBIS_PAD_BUTTON_RIGHT)nav.next();}
    if(pressed&ORBIS_PAD_BUTTON_CIRCLE){detail=false;search=false;nav.back();}
   }
-  if(downloading&&nav.running&&!session.busy()){if(session.beginDownload(creds,downloadId,downloadRoot))pending=Pending::Download;else{downloading=false;status="TRANSFER FAILED";}}
+  if(downloading&&queueReady&&nav.running&&!session.busy()&&int32_t(SDL_GetTicks()-nextChunk)>=0){if(downloadId.empty()){downloadId=jobs.next();if(downloadId.empty())downloading=false;else{uint64_t bytes=0;for(const auto& j:jobs.list())if(j.id==downloadId)bytes=j.bytes;if(!jobs.change(downloadId,moobee::JobState::Running,bytes)){queueReady=false;downloading=false;}}}if(downloading){if(session.beginDownload(creds,downloadId,downloadRoot))pending=Pending::Download;else{downloading=false;status="TRANSFER FAILED";}}}
   SDL_Event event;while(SDL_PollEvent(&event)){if(event.type==SDL_QUIT)nav.running=false;}
   SDL_SetRenderDrawColor(renderer,16,23,34,255);SDL_RenderClear(renderer);
   const char* en[]={"HOME","LIBRARY","DOWNLOADS","SETTINGS"};const char* es[]={"INICIO","BIBLIOTECA","DESCARGAS","AJUSTES"};
@@ -88,7 +90,7 @@ int main(){
   SDL_SetRenderDrawColor(renderer,225,230,240,255);
   if(nav.page==moobee::Page::Settings){text(renderer,spanish?"SERVIDOR HTTPS":"HTTPS SERVER",40,130);text(renderer,origin.value.substr(origin.value.size()>65?origin.value.size()-65:0),40,175);text(renderer,spanish?"CODIGO DE VINCULACION":"PAIRING CODE",40,230);text(renderer,std::string(code.value.size(),'*'),40,270);text(renderer,std::string(tr(spanish,"CHAR: ","LETRA: "))+(editCode?code.current():origin.current()),40,320);text(renderer,tr(spanish,"LEFT RIGHT: CHAR  X: ADD  SQUARE: DELETE","IZQ DER: LETRA  X: AGREGAR  CUADRADO: BORRAR"),40,390,2);text(renderer,tr(spanish,"TRIANGLE: FIELD  DOWN: SUBMIT  UP: EN/ES","TRIANGULO: CAMPO  ABAJO: ENVIAR  ARRIBA: EN/ES"),40,425,2);text(renderer,tr(spanish,"R2: FORGET CREDENTIALS","R2: BORRAR CREDENCIALES"),40,460,2);}
   else if(nav.page==moobee::Page::Library&&!session.busy()){auto items=moobee::searchCatalog(session.items,query.value);if(items.empty())selected=0;else if(selected>=items.size())selected=items.size()-1;text(renderer,std::string(spanish?"BUSCAR: ":"SEARCH: ")+query.value,40,130,2);if(search)text(renderer,std::string(tr(spanish,"CHAR: ","LETRA: "))+query.current(),40,165,2);if(detail&&!items.empty()){text(renderer,items[selected].title,40,230);text(renderer,items[selected].id,40,285,2);if(cover){SDL_Rect dst{850,200,256,256};SDL_RenderCopy(renderer,cover,nullptr,&dst);}text(renderer,tr(spanish,"SQUARE: ARTWORK  R2: DOWNLOAD  L2: PAUSE","CUADRADO: IMAGEN  R2: DESCARGAR  L2: PAUSAR"),40,345,2);}else{size_t start=selected>6?selected-6:0;for(size_t i=start;i<items.size()&&i<start+8;++i){SDL_SetRenderDrawColor(renderer,i==selected?245:225,i==selected?191:230,i==selected?67:240,255);text(renderer,items[i].title,40,210+int(i-start)*43,3);}}}
-  else if(nav.page==moobee::Page::Downloads)text(renderer,tr(spanish,"ONE RESUMABLE TRANSFER - L2: PAUSE","UNA TRANSFERENCIA REANUDABLE - L2: PAUSAR"),40,180);
+  else if(nav.page==moobee::Page::Downloads){text(renderer,tr(spanish,"R2: RUN  X: RETRY  L2: PAUSE","R2: INICIAR  X: REINTENTAR  L2: PAUSAR"),40,145,2);const char* states[]={"QUEUED","RUNNING","PAUSED","VERIFIED","FAILED"};const char* est[]={"EN COLA","ACTIVA","PAUSADA","VERIFICADA","FALLIDA"};size_t start=jobSelected>6?jobSelected-6:0;for(size_t i=start;i<jobs.list().size()&&i<start+8;++i){const auto& j=jobs.list()[i];SDL_SetRenderDrawColor(renderer,i==jobSelected?245:225,i==jobSelected?191:230,i==jobSelected?67:240,255);text(renderer,j.id+" "+(spanish?est[unsigned(j.state)]:states[unsigned(j.state)]),40,195+int(i-start)*42,2);}}
   SDL_SetRenderDrawColor(renderer,225,230,240,255);text(renderer,session.busy()?(spanish?"CONECTANDO":"CONNECTING"):status,40,615,2);text(renderer,tr(spanish,"L1/R1: PAGE  OPTIONS: EXIT","L1/R1: PAGINA  OPTIONS: SALIR"),40,660,2);
   SDL_RenderPresent(renderer);SDL_Delay(16);
  }
