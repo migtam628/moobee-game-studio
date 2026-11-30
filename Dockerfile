@@ -7,6 +7,7 @@ RUN npm run build
 FROM node:22-bookworm-slim AS api
 WORKDIR /app
 COPY --from=build /app /app
+RUN mkdir -p /catalog && chown node:node /catalog
 USER node
 CMD ["npm","start"]
 FROM caddy:2-alpine AS gateway
