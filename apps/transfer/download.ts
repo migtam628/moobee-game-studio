@@ -4,6 +4,7 @@ import {stat,lstat,rename,rm,writeFile,readFile,open,link} from "node:fs/promise
 import {pipeline} from "node:stream/promises";
 import {Readable} from "node:stream";
 import {setTimeout as delay} from "node:timers/promises";
+import {syncDirectory} from "./durability.ts";
 import {dirname} from "node:path";
 import {performance} from "node:perf_hooks";
 export type Job={url:string;sha256:string;size:number};
@@ -35,11 +36,10 @@ export async function download(job:Job,token:string,dest:string,signal?:AbortSig
   async function* bounded(input:AsyncIterable<Buffer>){for await(const chunk of input){count+=chunk.length;if(count>job.size)throw Error("oversized response");if(bytesPerSecond){const wait=(count-initial)*1000/bytesPerSecond-(performance.now()-started);if(wait>0)await delay(wait,undefined,{signal});}yield chunk;}}
   await pipeline(stream,bounded,createWriteStream(part,{flags:append?"a":"w",mode:0o600}),{signal});
  }
- const hash=createHash("sha256");for await(const chunk of createReadStream(part))hash.update(chunk);
+ const hash=createHash("sha256");for await(const chunk of createReadStream(part)){signal?.throwIfAborted();hash.update(chunk);}signal?.throwIfAborted();
  if((await stat(part)).size!==job.size||hash.digest("hex")!==job.sha256){await rm(part,{force:true});throw Error("integrity failure");}
  const fd=await open(part,"r");try{await fd.sync();}finally{await fd.close();}
  await link(part,dest);await syncDirectory(dirname(dest));await rm(part,{force:true});await rm(state,{force:true});await syncDirectory(dirname(dest));
 }
 
 async function fileHash(path:string){const h=createHash("sha256");for await(const chunk of createReadStream(path))h.update(chunk);return h.digest("hex");}
-async function syncDirectory(path:string){const f=await open(path,"r");try{await f.sync();}finally{await f.close();}}
